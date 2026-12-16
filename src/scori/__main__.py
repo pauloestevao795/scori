@@ -155,9 +155,22 @@ def _compute_all(
             )
 
         runner = _run_swift
+    elif lang == "elixir":
+        from .elixir import compute_elixir, load_transitive_counts_elixir
+        transitive = load_transitive_counts_elixir(project_root)
+
+        def _run_elixir(d: Dependency) -> FrictionResult:
+            return compute_elixir(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_elixir
     elif lang == "auto":
         from .dart import compute_dart, load_transitive_counts_dart
         from .dotnet import compute_dotnet, load_transitive_counts_dotnet
+        from .elixir import compute_elixir, load_transitive_counts_elixir
         from .golang import compute_go, load_transitive_counts_go
         from .java import compute_java, load_transitive_counts_java
         from .npm import compute_npm, load_transitive_counts_npm
@@ -175,6 +188,7 @@ def _compute_all(
         transitive_php = load_transitive_counts_php(project_root)
         transitive_dart = load_transitive_counts_dart(project_root)
         transitive_swift = load_transitive_counts_swift(project_root)
+        transitive_elixir = load_transitive_counts_elixir(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
             if d["source_file"] == "package.json":
@@ -231,6 +245,12 @@ def _compute_all(
                 return compute_swift(
                     d,
                     transitive_affected=transitive_swift.get(d["name"].lower(), 0),
+                    project_root=project_root,
+                )
+            if d["source_file"] == "mix.exs":
+                return compute_elixir(
+                    d,
+                    transitive_affected=transitive_elixir.get(d["name"].lower(), 0),
                     project_root=project_root,
                 )
             return compute(
@@ -436,6 +456,9 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     elif lang == "swift":
         from .swift import scan_swift
         raw_deps = scan_swift(args.path)
+    elif lang == "elixir":
+        from .elixir import scan_elixir
+        raw_deps = scan_elixir(args.path)
     elif lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
@@ -558,6 +581,9 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
         elif lang == "swift":
             from .swift import scan_swift
             raw_deps = scan_swift(args.path)
+        elif lang == "elixir":
+            from .elixir import scan_elixir
+            raw_deps = scan_elixir(args.path)
         elif lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
@@ -1244,7 +1270,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart", "swift",
+            "java", "dotnet", "ruby", "php", "dart", "swift", "elixir",
         ],
         default="auto",
         help=(
@@ -1274,7 +1300,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart", "swift",
+            "java", "dotnet", "ruby", "php", "dart", "swift", "elixir",
         ],
         default="auto",
         help=(

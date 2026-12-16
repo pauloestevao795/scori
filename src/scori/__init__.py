@@ -17,6 +17,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     compute_php()     — score a single PHP (Packagist) dependency → FrictionResult
     compute_dart()    — score a single Dart (pub.dev) dependency → FrictionResult
     compute_swift()   — score a single Swift (SwiftPM) dependency → FrictionResult
+    compute_elixir()  — score a single Elixir (Hex.pm) dependency → FrictionResult
     scan()            — discover Python dependencies in a project tree
     scan_npm()        — discover npm dependencies in a project tree
     scan_go()         — discover Go dependencies in a project tree
@@ -27,12 +28,14 @@ Stable public API (guaranteed not to change in 1.x releases):
     scan_php()        — discover PHP (Packagist) dependencies in a project tree
     scan_dart()       — discover Dart (pub.dev) dependencies in a project tree
     scan_swift()      — discover Swift (SwiftPM) dependencies in a project tree
+    scan_elixir()     — discover Elixir (Hex.pm) dependencies in a project tree
     scan_all()        — discover all supported ecosystems in a project tree
 """
 
 from ._types import Dependency, FrictionLabel, FrictionResult, VersionJump
 from .dart import compute_dart, scan_dart
 from .dotnet import compute_dotnet, scan_dotnet
+from .elixir import compute_elixir, scan_elixir
 from .friction import compute
 from .golang import compute_go, scan_go
 from .java import compute_java, scan_java
@@ -43,7 +46,7 @@ from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 from .swift import compute_swift, scan_swift
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 __all__ = [
     "__version__",
     "compute",
@@ -56,6 +59,7 @@ __all__ = [
     "compute_php",
     "compute_dart",
     "compute_swift",
+    "compute_elixir",
     "scan",
     "scan_all",
     "scan_npm",
@@ -67,6 +71,7 @@ __all__ = [
     "scan_php",
     "scan_dart",
     "scan_swift",
+    "scan_elixir",
     "Dependency",
     "FrictionLabel",
     "FrictionResult",

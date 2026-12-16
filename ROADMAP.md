@@ -197,7 +197,7 @@ and a lockfile parser.
 | **PHP** | `composer.json` | `composer.lock` | Packagist API | partial |
 | **Dart / Flutter** | `pubspec.yaml` | `pubspec.lock` | pub.dev API | ✓ |
 | **Swift** | `Package.swift` | `Package.resolved` | GitHub Releases API (github.com-hosted) | limited |
-| **Elixir** | `mix.exs` | `mix.lock` | Hex.pm API | — |
+| **Elixir** | `mix.exs` | `mix.lock` | Hex.pm API | ✓ |
 | **Lua** | `*.rockspec` | — | LuaRocks API | — |
 
 ---
@@ -327,8 +327,24 @@ still meaningful via version-jump and maintenance signals even without CVE data.
     back to an "unknown" version jump. `Package.resolved` pins are a flat
     list, not a dependency graph, so `load_transitive_counts_swift()` always
     returns `{}` (same limitation as Java/.NET/Dart).
-- [ ] **Elixir**: parse `mix.exs`, resolve from `mix.lock`, Hex.pm API;
-  no OSV coverage — score based on version-jump and maintenance signals only
+- [x] **Elixir ✅**: parses `mix.exs`'s `deps do [...] end` function (a
+  balanced-brace scan over `{:name, "version_req", opts}` tuples, same
+  technique as the Swift adapter — mix.exs is executable Elixir source, not
+  declarative), resolves installed versions from `mix.lock` (also an Elixir
+  term, parsed with the same balanced-brace technique), and scores via the
+  Hex.pm package API (`latest_stable_version` field).
+  - **Correction to this roadmap's original assumption**: OSV actually has
+    full `Hex` ecosystem coverage (verified live against a real Phoenix
+    CVE), not "no OSV coverage" as originally planned here — `compute_elixir()`
+    queries `ecosystem=Hex` like every other ecosystem, full parity with CVE
+    scoring.
+  - **Real transitive dependency counts**, parsed from each locked package's
+    own `deps` list in `mix.lock` — same technique as Ruby/PHP, unlike
+    Java/.NET/Dart/Swift where the lockfile exposes no graph.
+  - **Real yanked/retired detection** via Hex.pm's `retirements` field — no
+    other newly-added ecosystem in this project implements this signal yet
+    (they all hardcode `yanked=False`); worth backporting where a registry
+    exposes the data (see Future opportunities).
 - [ ] **Lua**: parse `*.rockspec`, LuaRocks API; no OSV coverage — score based
   on version-jump and maintenance signals only
 
@@ -377,6 +393,13 @@ not yet scheduled to a version, but worth tracking:
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).
   Cross-referencing that feed (it ships a simple YAML-per-advisory format)
   would close real coverage gaps for `scori friction --lang php`.
+- **Real yanked/deprecated detection is only implemented for Python (PyPI),
+  npm, and (as of this release) Elixir (Hex.pm's `retirements` field).**
+  Java, C#/.NET, Ruby, PHP, Dart, and Swift all hardcode `yanked=False`.
+  Worth re-checking each registry's API for an equivalent signal (e.g.
+  RubyGems does yank versions, but it isn't exposed on the versions-list
+  endpoint scori already calls — a separate lookup would be needed) next
+  time one of those adapters is touched.
 
 ## How to contribute
 

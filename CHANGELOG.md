@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.9.0] - 2026-12-16
+
+### Added
+
+- **Elixir ecosystem support** (`--lang elixir`): parses `mix.exs`'s
+  `deps do [...] end` function with a balanced-brace scanner over
+  `{:name, "version_req", opts}` tuples (skipping `path:`/`git:`/`github:`/
+  `in_umbrella:`-sourced deps, which aren't published to Hex.pm), resolves
+  pinned versions from `mix.lock` (also an Elixir term, parsed the same
+  way), and scores dependencies via the Hex.pm package API.
+- **Real transitive dependency counts for Elixir**, parsed from each locked
+  package's own `deps` list in `mix.lock` — same approach as Ruby/PHP.
+- **Real yanked/retired detection for Elixir** via Hex.pm's `retirements`
+  field — the first newly-added ecosystem adapter in this project to
+  implement this signal (Java/.NET/Ruby/PHP/Dart/Swift all hardcode
+  `yanked=False`).
+- `compute_elixir()` and `scan_elixir()` join the stable public API, wired
+  into `scori friction --lang elixir`, `scori monitor --lang elixir`, and
+  `--lang auto` / `scori report`.
+
+### Fixed
+
+- Corrected this project's roadmap assumption that Elixir would have "no
+  OSV coverage." OSV actually has full `Hex` ecosystem coverage (verified
+  live against a real Phoenix CVE) — `compute_elixir()` queries CVEs like
+  every other ecosystem, with full score-formula parity.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added
