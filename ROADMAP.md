@@ -198,7 +198,7 @@ and a lockfile parser.
 | **Dart / Flutter** | `pubspec.yaml` | `pubspec.lock` | pub.dev API | ✓ |
 | **Swift** | `Package.swift` | `Package.resolved` | GitHub Releases API (github.com-hosted) | limited |
 | **Elixir** | `mix.exs` | `mix.lock` | Hex.pm API | ✓ |
-| **Lua** | `*.rockspec` | — | LuaRocks API | — |
+| **Lua** | `*.rockspec` | — | LuaRocks root manifest | — |
 
 ---
 
@@ -309,7 +309,7 @@ directly from the manifest's `Version` attribute/element.
 
 ---
 
-## v1.5 — Swift, Elixir, and Lua
+## v1.5 — Swift, Elixir, and Lua ✅
 
 Lower-priority ecosystems with limited or no OSV coverage; friction score is
 still meaningful via version-jump and maintenance signals even without CVE data.
@@ -345,8 +345,25 @@ still meaningful via version-jump and maintenance signals even without CVE data.
     other newly-added ecosystem in this project implements this signal yet
     (they all hardcode `yanked=False`); worth backporting where a registry
     exposes the data (see Future opportunities).
-- [ ] **Lua**: parse `*.rockspec`, LuaRocks API; no OSV coverage — score based
-  on version-jump and maintenance signals only
+- [x] **Lua ✅**: parses `*.rockspec`'s `dependencies = {...}` table (a
+  balanced-brace scan over quoted `"name constraint"` strings — a rockspec
+  is itself a flat Lua table literal, skipping the `lua` interpreter
+  pseudo-dependency the same way other adapters skip platform
+  requirements). LuaRocks has no per-package JSON API; instead it publishes
+  one aggregated root manifest (`https://luarocks.org/manifest`, a ~5 MB Lua
+  table literal covering every published package) that's fetched and parsed
+  once per cache window with a small depth-tracking scanner.
+  - Known limitation (confirmed, not assumed, unlike the Elixir correction
+    above): OSV has no Lua/LuaRocks ecosystem at all — the query API
+    rejects both "Lua" and "LuaRocks" as invalid ecosystem names — so CVE
+    fields are always `(0, 0)` once a version resolves. The manifest also
+    carries no publish dates, so "months outdated" is always 0.
+    `load_transitive_counts_lua()` always returns `{}` — LuaRocks has no
+    lockfile at all (dependencies resolve directly from rockspecs at
+    install time).
+
+This completes the full v1.3 → v1.5 ecosystem-expansion scope (8 new
+ecosystems: Java, C#/.NET, Ruby, PHP, Dart/Flutter, Swift, Elixir, Lua).
 
 ---
 

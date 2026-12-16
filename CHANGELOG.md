@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.10.0] - 2026-12-16
+
+### Added
+
+- **Lua ecosystem support** (`--lang lua`): parses `*.rockspec`'s
+  `dependencies = {...}` table with a balanced-brace scanner over quoted
+  `"name constraint"` strings (skipping the `lua` interpreter
+  pseudo-dependency), and scores dependencies against the LuaRocks root
+  manifest (`https://luarocks.org/manifest`, a ~5 MB Lua table literal
+  covering every published package — LuaRocks has no per-package JSON API),
+  fetched and parsed once per 1-hour cache window with a small
+  depth-tracking scanner.
+- `compute_lua()` and `scan_lua()` join the stable public API, wired into
+  `scori friction --lang lua`, `scori monitor --lang lua`, and
+  `--lang auto` / `scori report`.
+- This completes the full v1.3 → v1.5 ecosystem-expansion scope (Java,
+  C#/.NET, Ruby, PHP, Dart/Flutter, Swift, Elixir, Lua).
+
+### Known limitation
+
+- OSV has no Lua/LuaRocks ecosystem at all (confirmed live — the query API
+  rejects both "Lua" and "LuaRocks" as invalid ecosystem names), so CVE
+  fields are always `(0, 0)` once a version resolves. The manifest carries
+  no publish dates, so "months outdated" is always 0.
+  `load_transitive_counts_lua()` always returns `{}` — LuaRocks has no
+  lockfile; dependencies resolve directly from rockspecs at install time.
+
 ## [1.9.0] - 2026-12-16
 
 ### Added

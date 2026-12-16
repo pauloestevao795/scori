@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, and **Elixir** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, **Elixir**, and **Lua** projects — including monorepos with any combination.
 
 ## Install
 
@@ -54,6 +54,7 @@ scori friction --path . --lang php
 scori friction --path . --lang dart
 scori friction --path . --lang swift
 scori friction --path . --lang elixir
+scori friction --path . --lang lua
 ```
 
 ### Monitor, update, and fix
@@ -108,6 +109,7 @@ scori scan --path .
 | **Dart / Flutter** | `pubspec.yaml` | `pubspec.lock` |
 | **Swift** | `Package.swift` | `Package.resolved` |
 | **Elixir** | `mix.exs` | `mix.lock` |
+| **Lua** | `*.rockspec` | — |
 
 ### Polyglot monorepos
 
@@ -126,6 +128,7 @@ my-project/
   mobile/   ← pubspec.yaml, pubspec.lock
   ios/      ← Package.swift, Package.resolved
   worker/   ← mix.exs, mix.lock
+  plugin/   ← myplugin-1.0-1.rockspec
 ```
 
 ```bash
@@ -209,7 +212,8 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection, and latest-version data for github.com-hosted Swift packages |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
 | `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements for a Hex.pm package |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + more) |
+| `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates) |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + more — no Lua/LuaRocks coverage) |
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -223,16 +227,16 @@ Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Regis
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, and `scan_elixir()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, `scan_elixir()`, `compute_lua()`, and `scan_lua()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
     compute, compute_npm, compute_go, compute_rust,
     compute_java, compute_dotnet, compute_ruby, compute_php, compute_dart,
-    compute_swift, compute_elixir,
+    compute_swift, compute_elixir, compute_lua,
     scan, scan_npm, scan_go, scan_rust,
     scan_java, scan_dotnet, scan_ruby, scan_php, scan_dart, scan_swift,
-    scan_elixir, scan_all,
+    scan_elixir, scan_lua, scan_all,
     Dependency, FrictionResult,
 )
 
@@ -251,6 +255,7 @@ php_deps    = scan_php("/path/to/project")
 dart_deps   = scan_dart("/path/to/project")
 swift_deps  = scan_swift("/path/to/project")
 elixir_deps = scan_elixir("/path/to/project")
+lua_deps    = scan_lua("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -327,6 +332,13 @@ result = compute_elixir(Dependency(
     name="phoenix",
     version_spec="~> 1.7.0",
     source_file="mix.exs",
+))
+
+# Score a Lua (LuaRocks) dependency
+result = compute_lua(Dependency(
+    name="luasocket",
+    version_spec=">= 3.0",
+    source_file="myrock-1.0-1.rockspec",
 ))
 
 print(result["score"])           # e.g. 12
@@ -414,7 +426,7 @@ packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all eco
 - **v1.2 ✅** — Go (`go.mod`/`go.sum`, proxy.golang.org) and Rust (`Cargo.toml`/`Cargo.lock`, crates.io) ecosystems
 - **v1.3 ✅** — Java (`pom.xml`/`build.gradle`, Maven Central) and C# / .NET (`*.csproj`, NuGet) ecosystems
 - **v1.4 ✅** — Ruby (`Gemfile`, rubygems.org), PHP (`composer.json`, Packagist), and Dart / Flutter (`pubspec.yaml`, pub.dev) ecosystems
-- **v1.5 🚧** — Swift (`Package.swift`, GitHub Releases API) ✅, Elixir (`mix.exs`, Hex.pm, full OSV coverage) ✅; Lua still pending
+- **v1.5 ✅** — Swift (`Package.swift`, GitHub Releases API), Elixir (`mix.exs`, Hex.pm, full OSV coverage), and Lua (`*.rockspec`, LuaRocks root manifest) ecosystems — completes the full v1.3 → v1.5 ecosystem-expansion scope
 
 See [ROADMAP.md](ROADMAP.md) for the full multi-ecosystem plan.
 
