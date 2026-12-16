@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import requests
+
 from scori.friction import _osv_cache
 from scori.java import (
     _build_local_pom_index,
@@ -761,3 +763,54 @@ def test_fetch_remote_pom_returns_none_on_404(mocked_responses: Any) -> None:
     assert (
         _fetch_remote_pom("com.testonly.scori-sentinel", "ghost2", "1.0.0") is None
     )
+
+
+def test_fetch_remote_pom_respects_max_fetch_budget(mocked_responses: Any) -> None:
+    """A crafted pom.xml with many distinct BOM-import coordinates can't
+    force unbounded remote fetches in one scan — once the per-scan budget
+    is spent, _fetch_remote_pom short-circuits without even attempting the
+    request (no mock is registered for this URL, so a leaked HTTP call
+    would raise inside the `responses` library and fail this test)."""
+    import scori.java as java_module
+    from scori.java import _MAX_REMOTE_POM_FETCHES, _fetch_remote_pom
+
+    _clear_pom_disk_cache("com.testonly.scori-sentinel", "budget-exceeded", "1.0.0")
+    original = java_module._remote_pom_fetch_count
+    java_module._remote_pom_fetch_count = _MAX_REMOTE_POM_FETCHES
+    try:
+        result = _fetch_remote_pom(
+            "com.testonly.scori-sentinel", "budget-exceeded", "1.0.0"
+        )
+    finally:
+        java_module._remote_pom_fetch_count = original
+    assert result is None
+
+
+def test_scan_java_resets_remote_pom_fetch_budget(tmp_path: Path) -> None:
+    """Each call to scan_java() starts a fresh per-scan fetch budget rather
+    than accumulating across scans within the same process."""
+    import scori.java as java_module
+
+    java_module._remote_pom_fetch_count = 99
+    scan_java(tmp_path)
+    assert java_module._remote_pom_fetch_count == 0
+
+
+@patch("scori.java._maven_search")
+def test_fetch_java_does_not_cache_transient_failure(mock_search: Any) -> None:
+    """A transient failure (network error, or an HTTP error such as Maven
+    Central rate-limiting under heavy concurrent load) must not be cached —
+    only a genuine, successfully-fetched result should persist for the
+    1-hour TTL, so a rate-limited burst run doesn't poison later runs with
+    a false "latest_version: 0.0.0" for every coordinate it couldn't
+    reach."""
+    from scori.java import _fetch_java, _java_cache_path
+
+    mock_search.side_effect = requests.HTTPError("simulated 403 rate limit")
+    cache_path = _java_cache_path("com.testonly.scori-sentinel:rate-limited")
+    cache_path.unlink(missing_ok=True)
+
+    result = _fetch_java("com.testonly.scori-sentinel", "rate-limited")
+
+    assert result["latest_version"] == "0.0.0"
+    assert not cache_path.exists()

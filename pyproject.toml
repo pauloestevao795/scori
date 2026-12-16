@@ -26,6 +26,7 @@ dependencies = [
   "rich>=13.7",
   "packaging>=24.1",
   "pyyaml>=6.0",
+  "defusedxml>=0.7.1",
 ]
 
 [project.urls]
@@ -53,6 +54,7 @@ dev = [
   "responses>=0.25",
   "types-requests",
   "types-pyyaml",
+  "types-defusedxml",
   "reportlab>=4.5.1",
   "pip-audit>=2.10.0",
 ]

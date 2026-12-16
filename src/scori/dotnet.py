@@ -25,7 +25,9 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
+import defusedxml.ElementTree as DefusedET
 import requests
 from packaging.version import InvalidVersion, Version
 
@@ -81,7 +83,7 @@ def _strip_ns(tag: str) -> str:
 
 def _from_csproj(path: Path) -> list[Dependency]:
     """Parse <PackageReference> items from an SDK-style or legacy .csproj."""
-    root = ET.fromstring(path.read_text(encoding="utf-8"))
+    root = DefusedET.fromstring(path.read_text(encoding="utf-8"))
     deps: list[Dependency] = []
     for el in root.iter():
         if _strip_ns(el.tag) != "PackageReference":
@@ -104,7 +106,7 @@ def _from_csproj(path: Path) -> list[Dependency]:
 
 def _from_packages_config(path: Path) -> list[Dependency]:
     """Parse legacy <package id=".." version=".." /> entries."""
-    root = ET.fromstring(path.read_text(encoding="utf-8"))
+    root = DefusedET.fromstring(path.read_text(encoding="utf-8"))
     deps: list[Dependency] = []
     for el in root:
         if _strip_ns(el.tag) != "package":
@@ -194,7 +196,7 @@ def _fetch_dotnet(package_id: str) -> dict[str, Any]:
     if cached is not None:
         return cached
 
-    pkg_lower = package_id.lower()
+    pkg_lower = quote(package_id.lower(), safe="")
     latest_version = "0.0.0"
     try:
         r = requests.get(

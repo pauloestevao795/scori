@@ -22,6 +22,27 @@ semantic versioning [SemVer](https://semver.org/).
   against a real 6-repo/37-`pom.xml` Spring Boot workspace: unresolved
   `current_version` dropped from 61% to 4% of all dependencies.
 
+### Security
+
+- **Capped the number of remote POM fetches per scan** (50) — a crafted
+  `pom.xml` with many distinct BOM-import coordinates could otherwise
+  force unbounded sequential network calls against Maven Central.
+- **Switched XML parsing to `defusedxml`** in the Java and .NET adapters,
+  closing an entity-expansion ("billion laughs") DoS a crafted
+  `pom.xml`/`.csproj` could otherwise trigger.
+- **Capped the LuaRocks manifest download** at 50 MB, streamed instead of
+  read fully into memory — same pattern already used for wheel downloads
+  in `stubdiff.py`.
+- **Percent-encode dependency names interpolated into registry URLs**
+  (PyPI, NuGet, Hex.pm, and the stub-diff wheel lookup), for consistency
+  with the Maven POM fetcher, which already did this.
+- **Stopped caching transient Maven Central failures as "not found".** A
+  burst of concurrent requests against a large project can trip Maven
+  Central's search-API rate limiting (`403`); this was being cached
+  identically to a genuine missing package for the full 1-hour TTL,
+  poisoning results for an hour. Only a successfully-fetched result is
+  cached now.
+
 ## [1.10.0] - 2026-12-16
 
 ### Added

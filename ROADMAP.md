@@ -411,6 +411,23 @@ not yet scheduled to a version, but worth tracking:
   `implementation(libs.guava)`-style references) are not resolved by the
   Java adapter — only literal `group:artifact:version` string coordinates.
   Increasingly the default in new Gradle projects since Gradle 7.4.
+- **Maven Central's free search API rate-limits under heavy concurrent
+  load.** Scoring a large real-world project (~200 dependencies) with the
+  default worker pool can trigger `403` responses from
+  `search.maven.org`; `_fetch_java` no longer *caches* a transient failure
+  as a false "not found" for the full TTL, but a rate-limited run will
+  still show `0.0.0` for whichever coordinates it couldn't reach *in that
+  run*. A retry-with-backoff, or capping concurrency specifically for this
+  one host, would close the gap.
+- **The CVE-free "alternatives" suggestion feature is silently dead.**
+  `_fetch_alternatives_online()` (`friction.py`) relies on the PyPI
+  XML-RPC `search` method, which PyPI permanently disabled in 2018 — the
+  call always raises and is caught by a bare `except Exception`, so every
+  CLI/HTML/Markdown "consider these alternatives" section has shown
+  nothing for CVE-flagged Python dependencies since. Needs a replacement
+  search strategy (e.g. PyPI's own search-by-classifier JSON, or a
+  third-party index) or the feature should be removed rather than fail
+  silently.
 - **PHP's OSV coverage is partial.** Packagist advisories on OSV lag behind
   the community-maintained
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).

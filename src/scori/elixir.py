@@ -38,6 +38,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 import requests
 
@@ -261,7 +262,9 @@ def _fetch_elixir(package: str) -> dict[str, Any]:
 
     data: dict[str, Any] = {}
     with contextlib.suppress(requests.RequestException, ValueError):
-        r = requests.get(f"https://hex.pm/api/packages/{package}", timeout=10)
+        r = requests.get(
+            f"https://hex.pm/api/packages/{quote(package, safe='')}", timeout=10
+        )
         if r.ok:
             data = r.json()
 

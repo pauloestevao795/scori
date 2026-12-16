@@ -16,6 +16,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import requests
 
@@ -27,7 +28,8 @@ _PUBLIC_DEF_RE = re.compile(
 def _wheel_url(package: str, version: str) -> str | None:
     """Return the download URL of the best wheel for package==version."""
     try:
-        r = requests.get(f"https://pypi.org/pypi/{package}/{version}/json", timeout=10)
+        pkg_q, version_q = quote(package, safe=""), quote(version, safe="")
+        r = requests.get(f"https://pypi.org/pypi/{pkg_q}/{version_q}/json", timeout=10)
         if not r.ok:
             return None
         urls: list[dict[str, Any]] = r.json().get("urls") or []

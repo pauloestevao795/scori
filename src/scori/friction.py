@@ -32,6 +32,7 @@ import xmlrpc.client
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 import requests
 from packaging.version import InvalidVersion, Version
@@ -333,7 +334,7 @@ def _gh_headers() -> dict[str, str]:
 
 
 def _fetch_pypi(package: str) -> dict[str, Any]:
-    url = f"https://pypi.org/pypi/{package}/json"
+    url = f"https://pypi.org/pypi/{quote(package, safe='')}/json"
     r = requests.get(url, timeout=10)
     r.raise_for_status()
     return cast(dict[str, Any], r.json())

@@ -243,6 +243,9 @@ def _lua_manifest_cache_write(manifest: dict[str, list[str]]) -> None:
     path.chmod(0o600)
 
 
+_MAX_LUA_MANIFEST_BYTES = 50 * 1024 * 1024  # guards against an oversized response
+
+
 def _fetch_lua_manifest() -> dict[str, list[str]]:
     """Fetch + parse the LuaRocks root manifest, with a local 1-hour cache
     (same TTL as every other registry call in this project)."""
@@ -252,9 +255,19 @@ def _fetch_lua_manifest() -> dict[str, list[str]]:
 
     manifest: dict[str, list[str]] = {}
     with contextlib.suppress(requests.RequestException):
-        r = requests.get("https://luarocks.org/manifest", timeout=30)
+        r = requests.get("https://luarocks.org/manifest", timeout=30, stream=True)
         if r.ok:
-            manifest = _parse_lua_manifest(r.text)
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in r.iter_content(chunk_size=65536):
+                total += len(chunk)
+                if total > _MAX_LUA_MANIFEST_BYTES:
+                    chunks = []
+                    break
+                chunks.append(chunk)
+            if chunks:
+                text = b"".join(chunks).decode("utf-8", errors="replace")
+                manifest = _parse_lua_manifest(text)
 
     _lua_manifest_cache_write(manifest)
     return manifest

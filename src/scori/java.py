@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
 
+import defusedxml.ElementTree as DefusedET
 import requests
 
 from ._types import Dependency, FrictionResult, VersionJump
@@ -64,7 +65,10 @@ _LOCKFILE_LINE_RE = re.compile(r"^([^:#=\s]+):([^:#=\s]+):([^=\s]+)=")
 
 _MAVEN_CENTRAL_BASE = "https://repo1.maven.org/maven2"
 _MAX_POM_DEPTH = 12
+_MAX_REMOTE_POM_FETCHES = 50
 _PROPERTY_RE = re.compile(r"\$\{([^}]+)\}")
+
+_remote_pom_fetch_count = 0
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +78,8 @@ _PROPERTY_RE = re.compile(r"\$\{([^}]+)\}")
 
 def scan_java(project_path: str | Path) -> list[Dependency]:
     """Discover dependencies from pom.xml and build.gradle(.kts) files."""
+    global _remote_pom_fetch_count
+    _remote_pom_fetch_count = 0
 
     root = Path(project_path)
     deps: list[Dependency] = []
@@ -180,7 +186,7 @@ def _build_local_pom_index(root: Path) -> dict[tuple[str, str], dict[str, Any]]:
             continue
         try:
             text = manifest.read_text(encoding="utf-8")
-            parsed = _parse_pom_structure(ET.fromstring(text))
+            parsed = _parse_pom_structure(DefusedET.fromstring(text))
         except (OSError, ET.ParseError):
             continue
         key = (parsed["group_id"], parsed["artifact_id"])
@@ -195,11 +201,19 @@ def _java_pom_cache_key(group: str, artifact: str, version: str) -> str:
 
 def _fetch_remote_pom(group: str, artifact: str, version: str) -> dict[str, Any] | None:
     """Fetch + parse a POM from Maven Central, with local cache. Returns
-    None if the artifact can't be resolved (private repo, 404, bad XML)."""
+    None if the artifact can't be resolved (private repo, 404, bad XML),
+    or if this scan already hit _MAX_REMOTE_POM_FETCHES (a crafted pom.xml
+    with many distinct fake BOM-import coordinates could otherwise force
+    unbounded sequential network calls — not cached, since hitting the
+    budget says nothing about whether the artifact itself exists)."""
+    global _remote_pom_fetch_count
     cache_key = _java_pom_cache_key(group, artifact, version)
     cached = _java_cache_read(cache_key)
     if cached is not None:
         return cached if cached.get("found") else None
+    if _remote_pom_fetch_count >= _MAX_REMOTE_POM_FETCHES:
+        return None
+    _remote_pom_fetch_count += 1
 
     group_path = "/".join(quote(p, safe="") for p in group.split("."))
     artifact_q, version_q = quote(artifact, safe=""), quote(version, safe="")
@@ -211,7 +225,7 @@ def _fetch_remote_pom(group: str, artifact: str, version: str) -> dict[str, Any]
     try:
         r = requests.get(url, headers={"User-Agent": _SCORI_UA}, timeout=10)
         if r.ok:
-            parsed = _parse_pom_structure(ET.fromstring(r.text))
+            parsed = _parse_pom_structure(DefusedET.fromstring(r.text))
     except (requests.RequestException, ET.ParseError):
         parsed = None
 
@@ -330,7 +344,7 @@ def _from_pom_xml(
     <dependencyManagement> — walking its <parent> chain and any
     <scope>import</scope> BOM imports — for dependencies that omit an
     explicit <version> entirely."""
-    root = ET.fromstring(path.read_text(encoding="utf-8"))
+    root = DefusedET.fromstring(path.read_text(encoding="utf-8"))
     parsed = _parse_pom_structure(root)
     dep_mgmt, properties = _dependency_management_from_pom(
         parsed, local_index or {}, frozenset(), 0
@@ -468,25 +482,31 @@ def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any
 
 
 def _fetch_java(group: str, artifact: str) -> dict[str, Any]:
-    """Fetch latest-version metadata for a Maven coordinate, with local cache."""
+    """Fetch latest-version metadata for a Maven coordinate, with local cache.
+
+    A transient failure (network error, or an HTTP error such as the 403s
+    Maven Central's search API returns under heavy concurrent load) is not
+    cached — only a genuine, successfully-fetched result is. Otherwise a
+    single rate-limited burst run would poison the 1-hour cache with a false
+    "latest_version: 0.0.0" for every coordinate it couldn't reach."""
     coordinate = f"{group}:{artifact}"
     cached = _java_cache_read(coordinate)
     if cached is not None:
         return cached
 
-    latest_version = "0.0.0"
-    latest_timestamp = 0
     try:
         doc = _maven_search(group, artifact)
-        latest_version = str(doc.get("v") or "0.0.0")
-        latest_timestamp = int(doc.get("timestamp") or 0)
     except (requests.RequestException, ValueError, KeyError):
-        pass
+        return {
+            "coordinate": coordinate,
+            "latest_version": "0.0.0",
+            "latest_timestamp": 0,
+        }
 
     payload: dict[str, Any] = {
         "coordinate": coordinate,
-        "latest_version": latest_version,
-        "latest_timestamp": latest_timestamp,
+        "latest_version": str(doc.get("v") or "0.0.0"),
+        "latest_timestamp": int(doc.get("timestamp") or 0),
     }
     _java_cache_write(coordinate, payload)
     return payload
