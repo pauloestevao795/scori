@@ -25,7 +25,7 @@ from .npm import compute_npm, scan_npm
 from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 
-__version__ = "1.2.4"
+__version__ = "1.2.5"
 __all__ = [
     "__version__",
     "compute",

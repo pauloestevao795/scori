@@ -316,7 +316,9 @@ def _cache_read(package: str) -> dict[str, Any] | None:
 
 
 def _cache_write(package: str, payload: dict[str, Any]) -> None:
-    _cache_path(package).write_text(json.dumps(payload), encoding="utf-8")
+    path = _cache_path(package)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
 
 
 # ------------------------------ HTTP ------------------------------

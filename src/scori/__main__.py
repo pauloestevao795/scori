@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from html import escape as _esc
 from pathlib import Path
 
 from rich.console import Console
@@ -252,9 +253,9 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
 
 def _format_html(results: list[FrictionResult]) -> str:
     rows = "\n".join(
-        f"<tr><td>{r['name']}</td><td>{r['current_version']}</td>"
-        f"<td>{r['latest_version']}</td><td>{r['version_jump']}</td>"
-        f"<td>{r['score']}</td><td>{r['label']}</td>"
+        f"<tr><td>{_esc(r['name'])}</td><td>{_esc(r['current_version'])}</td>"
+        f"<td>{_esc(r['latest_version'])}</td><td>{_esc(r['version_jump'])}</td>"
+        f"<td>{r['score']}</td><td>{_esc(r['label'])}</td>"
         f"<td>{r['cve_current']} → {r['cve_latest']}</td></tr>"
         for r in results
     )
@@ -518,14 +519,14 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
         lbl = r["label"].lower()
         rows += (
             f"<tr>"
-            f'<td><span class="dot dot-{lbl}"></span>{r["name"]}</td>'
-            f"<td>{r['current_version']}</td>"
-            f"<td>{r['latest_version']}</td>"
-            f"<td>{r['version_jump']}</td>"
+            f'<td><span class="dot dot-{lbl}"></span>{_esc(r["name"])}</td>'
+            f"<td>{_esc(r['current_version'])}</td>"
+            f"<td>{_esc(r['latest_version'])}</td>"
+            f"<td>{_esc(r['version_jump'])}</td>"
             f'<td class="score-{lbl}">{r["score"]}</td>'
-            f'<td class="score-{lbl}">{r["label"]}</td>'
+            f'<td class="score-{lbl}">{_esc(r["label"])}</td>'
             f"<td>{_fmt_cves_html(r['cve_current'], r['cve_latest'])}</td>"
-            f"<td>{r['recommendation']}</td>"
+            f"<td>{_esc(r['recommendation'])}</td>"
             f"</tr>\n"
         )
 
@@ -534,11 +535,13 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
     if flagged:
 
         def _alt_badges(alts: list[str]) -> str:
-            return "".join('<span class="alt-badge">' + a + "</span>" for a in alts)
+            return "".join(
+                '<span class="alt-badge">' + _esc(a) + "</span>" for a in alts
+            )
 
         alt_rows = "".join(
             '<div class="alt-row">'
-            '<span class="alt-pkg">' + r["name"] + "</span>"
+            '<span class="alt-pkg">' + _esc(r["name"]) + "</span>"
             '<span style="color:#8b949e;font-size:.82rem">'
             + str(r["cve_current"])
             + " CVE(s) — not fixed in latest</span>"
@@ -556,12 +559,13 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>scori report — {path}</title>
+<title>scori report — {_esc(path)}</title>
 <style>{_REPORT_CSS}</style>
 </head>
 <body>
 <h1>scori — friction report</h1>
-<p class="meta">Project: <strong>{path}</strong> &nbsp;·&nbsp; Generated: {now}</p>
+<p class="meta">Project: <strong>{_esc(path)}</strong>
+&nbsp;·&nbsp; Generated: {now}</p>
 <div class="summary">{summary_cards}</div>
 <table>
 <thead><tr>

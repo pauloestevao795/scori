@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.2.5] - 2026-12-16
+
+### Security
+
+- **Fixed stored XSS in `scori friction --format html` and `scori report`**:
+  package name, version, label, recommendation, and alternative-package
+  fields were interpolated into the generated HTML report without escaping.
+  A malicious or typosquatted dependency (or a compromised registry
+  response) could embed `<script>` markup that executed when the report was
+  opened in a browser or shared as a CI artifact. Both `_format_html()` and
+  `_build_rich_html()` now `html.escape()` every field sourced from manifest
+  parsing or registry data.
+- **Fixed a GitHub Actions script-injection risk in `action.yml`**: the
+  `path` and `threshold` inputs were spliced directly into a `run:` bash
+  block via `${{ ... }}` template expansion instead of `env:`, which is
+  GitHub's documented injection anti-pattern. Both inputs are now passed
+  through `env:` and referenced as shell variables.
+- Cache files under `~/.cache/scori/` and the score-history file under
+  `~/.local/share/scori/history/` are now explicitly `chmod 0600` after
+  writing, matching the privacy claim already made in `SECURITY.md`.
+- `--stub-diff` wheel downloads are now capped at 100 MB and streamed to
+  disk instead of buffered fully in memory, guarding against memory
+  exhaustion from an oversized release artifact.
+
 ## [1.2.4] - 2026-06-05
 
 ### Fixed

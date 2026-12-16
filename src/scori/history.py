@@ -27,8 +27,10 @@ def save_snapshot(project_root: Path, results: list[FrictionResult]) -> None:
     _HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     scores = {r["name"]: r["score"] for r in results}
     entry = {"ts": int(time.time()), "scores": scores}
-    with _history_file(project_root).open("a", encoding="utf-8") as fh:
+    path = _history_file(project_root)
+    with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
+    path.chmod(0o600)
 
 
 def load_history(project_root: Path, limit: int = 10) -> list[dict]:  # type: ignore[type-arg]

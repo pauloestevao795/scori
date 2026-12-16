@@ -203,7 +203,9 @@ def _go_cache_read(module: str) -> dict[str, Any] | None:
 
 
 def _go_cache_write(module: str, payload: dict[str, Any]) -> None:
-    _go_cache_path(module).write_text(json.dumps(payload), encoding="utf-8")
+    path = _go_cache_path(module)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
 
 
 def _fetch_go(module: str) -> dict[str, Any]:

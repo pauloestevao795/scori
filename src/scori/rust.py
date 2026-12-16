@@ -183,7 +183,9 @@ def _rust_cache_read(name: str) -> dict[str, Any] | None:
 
 
 def _rust_cache_write(name: str, payload: dict[str, Any]) -> None:
-    _rust_cache_path(name).write_text(json.dumps(payload), encoding="utf-8")
+    path = _rust_cache_path(name)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
 
 
 def _fetch_rust(name: str) -> dict[str, Any]:

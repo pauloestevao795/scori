@@ -45,12 +45,21 @@ def _wheel_url(package: str, version: str) -> str | None:
     return None
 
 
+_MAX_WHEEL_BYTES = 100 * 1024 * 1024  # 100 MB — guards against oversized releases
+
+
 def _download(url: str, dest: Path) -> bool:
     try:
         r = requests.get(url, timeout=30, stream=True)
         if not r.ok:
             return False
-        dest.write_bytes(r.content)
+        total = 0
+        with dest.open("wb") as fh:
+            for chunk in r.iter_content(chunk_size=65536):
+                total += len(chunk)
+                if total > _MAX_WHEEL_BYTES:
+                    return False
+                fh.write(chunk)
         return True
     except requests.RequestException:
         return False
