@@ -291,9 +291,14 @@ directly from the manifest's `Version` attribute/element.
   counts are parsed from `Gemfile.lock`'s `specs:` block (same technique as
   Rust's `Cargo.lock`), unlike the Java/.NET adapters which don't expose
   one. `compute_ruby()`/`scan_ruby()` are part of the stable public API.
-- [ ] **PHP**: parse `composer.json`, resolve from `composer.lock`, Packagist API;
-  note partial OSV coverage — supplement with the
-  [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
+- [x] **PHP ✅**: parse `composer.json` (`require` + `require-dev`, skipping
+  platform requirements like `php`/`ext-*`/`lib-*` which have no vendor
+  slash), resolve from `composer.lock`, Packagist `p2` metadata API. Reverse
+  dependency counts come from each locked package's own `require` section,
+  same technique as Ruby/Rust. OSV coverage is partial for Packagist (see
+  below) — not yet supplemented with the
+  [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories),
+  tracked as a future opportunity.
 - [ ] **Dart / Flutter**: parse `pubspec.yaml`, resolve from `pubspec.lock`,
   pub.dev API, full OSV coverage
 
@@ -351,6 +356,11 @@ not yet scheduled to a version, but worth tracking:
   `pom.xml`'s `<dependencyManagement>` will show unresolved
   (`${property}` → empty) versions in child modules that omit an explicit
   `<version>`.
+- **PHP's OSV coverage is partial.** Packagist advisories on OSV lag behind
+  the community-maintained
+  [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).
+  Cross-referencing that feed (it ships a simple YAML-per-advisory format)
+  would close real coverage gaps for `scori friction --lang php`.
 
 ## How to contribute
 

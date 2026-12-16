@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-16
+
+### Added
+
+- **PHP ecosystem support** (`--lang php`): parses composer.json's
+  `require`/`require-dev` sections (skipping platform requirements like
+  `php`, `ext-*`, `lib-*` — anything without a `vendor/package` slash),
+  resolves pinned versions from `composer.lock`, scores dependencies via
+  the Packagist `p2` metadata API, and maps OSV advisories for
+  `ecosystem=Packagist`.
+- **Real transitive dependency counts for PHP**, parsed from each locked
+  package's own `require` section in `composer.lock` — the same technique
+  used for Ruby and Rust.
+- `compute_php()` and `scan_php()` join the stable public API, wired into
+  `scori friction --lang php`, `scori monitor --lang php`, and
+  `--lang auto` / `scori report`.
+
+### Known limitation
+
+- Packagist's OSV coverage is partial; the community-maintained PHP
+  Security Advisories Database is not yet cross-referenced (tracked in
+  ROADMAP.md § Future opportunities).
+
 ## [1.5.0] - 2026-12-16
 
 ### Added

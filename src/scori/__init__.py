@@ -14,6 +14,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     compute_java()    — score a single Java (Maven) dependency → FrictionResult
     compute_dotnet()  — score a single C#/.NET (NuGet) dependency → FrictionResult
     compute_ruby()    — score a single Ruby (RubyGems) dependency → FrictionResult
+    compute_php()     — score a single PHP (Packagist) dependency → FrictionResult
     scan()            — discover Python dependencies in a project tree
     scan_npm()        — discover npm dependencies in a project tree
     scan_go()         — discover Go dependencies in a project tree
@@ -21,6 +22,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     scan_java()       — discover Java (Maven/Gradle) dependencies in a project tree
     scan_dotnet()     — discover C#/.NET (NuGet) dependencies in a project tree
     scan_ruby()       — discover Ruby (RubyGems) dependencies in a project tree
+    scan_php()        — discover PHP (Packagist) dependencies in a project tree
     scan_all()        — discover all supported ecosystems in a project tree
 """
 
@@ -30,11 +32,12 @@ from .friction import compute
 from .golang import compute_go, scan_go
 from .java import compute_java, scan_java
 from .npm import compute_npm, scan_npm
+from .php import compute_php, scan_php
 from .ruby import compute_ruby, scan_ruby
 from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 __all__ = [
     "__version__",
     "compute",
@@ -44,6 +47,7 @@ __all__ = [
     "compute_java",
     "compute_dotnet",
     "compute_ruby",
+    "compute_php",
     "scan",
     "scan_all",
     "scan_npm",
@@ -52,6 +56,7 @@ __all__ = [
     "scan_java",
     "scan_dotnet",
     "scan_ruby",
+    "scan_php",
     "Dependency",
     "FrictionLabel",
     "FrictionResult",
