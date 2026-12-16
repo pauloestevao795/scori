@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.5.0] - 2026-12-16
+
+### Added
+
+- **Ruby ecosystem support** (`--lang ruby`): parses `Gemfile` (skipping
+  `git:`/`path:`/`github:` sourced gems, which aren't published to
+  rubygems.org), resolves pinned versions from `Gemfile.lock`, scores
+  dependencies via the rubygems.org versions API, and maps OSV advisories
+  for `ecosystem=RubyGems`.
+- **Real transitive dependency counts for Ruby**, parsed from
+  `Gemfile.lock`'s `specs:` block the same way Rust's `Cargo.lock` reverse
+  dependencies are counted — unlike the Java and .NET adapters, which have
+  no lockfile dependency graph to read.
+- `compute_ruby()` and `scan_ruby()` join the stable public API, wired into
+  `scori friction --lang ruby`, `scori monitor --lang ruby`, and
+  `--lang auto` / `scori report`.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

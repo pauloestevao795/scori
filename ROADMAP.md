@@ -286,7 +286,11 @@ directly from the manifest's `Version` attribute/element.
 
 ## v1.4 — Ruby, PHP, and Dart / Flutter
 
-- [ ] **Ruby**: parse `Gemfile`, resolve from `Gemfile.lock`, rubygems.org API
+- [x] **Ruby ✅**: parse `Gemfile` (skipping `git:`/`path:`/`github:` sourced
+  gems), resolve from `Gemfile.lock`, rubygems.org API. Reverse dependency
+  counts are parsed from `Gemfile.lock`'s `specs:` block (same technique as
+  Rust's `Cargo.lock`), unlike the Java/.NET adapters which don't expose
+  one. `compute_ruby()`/`scan_ruby()` are part of the stable public API.
 - [ ] **PHP**: parse `composer.json`, resolve from `composer.lock`, Packagist API;
   note partial OSV coverage — supplement with the
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)

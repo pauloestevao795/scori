@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, and **C# / .NET** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, and **Ruby** projects — including monorepos with any combination.
 
 ## Install
 
@@ -49,6 +49,7 @@ scori friction --path . --lang go
 scori friction --path . --lang rust
 scori friction --path . --lang java
 scori friction --path . --lang dotnet
+scori friction --path . --lang ruby
 ```
 
 ### Monitor, update, and fix
@@ -98,6 +99,7 @@ scori scan --path .
 | **Rust** | `Cargo.toml` | `Cargo.lock` (v1/v2/v3) |
 | **Java** | `pom.xml`, `build.gradle`, `build.gradle.kts` | `gradle.lockfile` |
 | **C# / .NET** | `*.csproj`, `packages.config` | — |
+| **Ruby** | `Gemfile` | `Gemfile.lock` |
 
 ### Polyglot monorepos
 
@@ -111,11 +113,12 @@ my-project/
   agent/    ← Cargo.toml, Cargo.lock
   api/      ← pom.xml
   legacy/   ← App.csproj
+  blog/     ← Gemfile, Gemfile.lock
 ```
 
 ```bash
 cd my-project
-scori friction --path .   # Python + npm + Go + Rust + Java + .NET deps, one table
+scori friction --path .   # every supported ecosystem, one table
 ```
 
 ### Example output
@@ -188,9 +191,10 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://search.maven.org/solrsearch/select` | Latest version and publish timestamp for Java (Maven Central) |
 | `https://api.nuget.org/v3-flatcontainer/{id}/index.json` | All published versions for a NuGet package |
 | `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp for NuGet |
+| `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates for a gem |
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + more) |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + more) |
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -204,16 +208,18 @@ Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Regis
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, and `scan_dotnet()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, and `scan_ruby()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
-    compute, compute_npm, compute_go, compute_rust, compute_java, compute_dotnet,
-    scan, scan_npm, scan_go, scan_rust, scan_java, scan_dotnet, scan_all,
+    compute, compute_npm, compute_go, compute_rust,
+    compute_java, compute_dotnet, compute_ruby,
+    scan, scan_npm, scan_go, scan_rust,
+    scan_java, scan_dotnet, scan_ruby, scan_all,
     Dependency, FrictionResult,
 )
 
-# Polyglot scan — Python + npm + Go + Rust + Java + .NET in one call
+# Polyglot scan — Python + npm + Go + Rust + Java + .NET + Ruby in one call
 deps = scan_all("/path/to/project")
 
 # Per-ecosystem scans
@@ -223,6 +229,7 @@ go_deps     = scan_go("/path/to/project")
 rust_deps   = scan_rust("/path/to/project")
 java_deps   = scan_java("/path/to/project")
 dotnet_deps = scan_dotnet("/path/to/project")
+ruby_deps   = scan_ruby("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -264,6 +271,13 @@ result = compute_dotnet(Dependency(
     name="Newtonsoft.Json",
     version_spec="12.0.1",
     source_file="App.csproj",
+))
+
+# Score a Ruby gem
+result = compute_ruby(Dependency(
+    name="rails",
+    version_spec="6.0.0",
+    source_file="Gemfile",
 ))
 
 print(result["score"])           # e.g. 12
@@ -350,6 +364,7 @@ packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all eco
 - **v1.1 ✅** — Node.js ecosystem (`package.json`, npm registry, OSV, all lockfile formats, polyglot auto-detection)
 - **v1.2 ✅** — Go (`go.mod`/`go.sum`, proxy.golang.org) and Rust (`Cargo.toml`/`Cargo.lock`, crates.io) ecosystems
 - **v1.3 ✅** — Java (`pom.xml`/`build.gradle`, Maven Central) and C# / .NET (`*.csproj`, NuGet) ecosystems
+- **v1.4** — Ruby ✅ (`Gemfile`, rubygems.org), PHP and Dart / Flutter (pending)
 
 See [ROADMAP.md](ROADMAP.md) for the full multi-ecosystem plan.
 
