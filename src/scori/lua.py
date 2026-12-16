@@ -47,7 +47,13 @@ import requests
 from packaging.version import InvalidVersion, Version
 
 from ._types import Dependency, FrictionResult, VersionJump
-from .friction import CACHE_DIR, CACHE_TTL_SECONDS, _label, _version_jump
+from .friction import (
+    CACHE_DIR,
+    CACHE_TTL_SECONDS,
+    _find_balanced,
+    _label,
+    _version_jump,
+)
 
 _SKIP_DIRS = frozenset({
     "lua_modules", ".luarocks", ".git", "node_modules", ".venv", "dist",
@@ -57,20 +63,6 @@ _SKIP_DIRS = frozenset({
 _DEP_STRING_RE = re.compile(r'["\']([^"\']+)["\']')
 _DEPS_BLOCK_RE = re.compile(r"\bdependencies\s*=\s*\{")
 _REVISION_SUFFIX_RE = re.compile(r"-(\d+)$")
-
-
-def _find_balanced(text: str, start: int, open_ch: str, close_ch: str) -> str | None:
-    """Return text[start:end+1] where end is the index closing the bracket
-    opened at text[start], or None if unbalanced."""
-    depth = 0
-    for i in range(start, len(text)):
-        if text[i] == open_ch:
-            depth += 1
-        elif text[i] == close_ch:
-            depth -= 1
-            if depth == 0:
-                return text[start : i + 1]
-    return None
 
 
 def _parse_dep_string(s: str) -> tuple[str, str] | None:

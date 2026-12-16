@@ -404,6 +404,23 @@ def _gather(package: str) -> dict[str, Any]:
     return payload
 
 
+# ------------------------------ manifest parsing ------------------------------
+
+
+def _find_balanced(text: str, start: int, open_ch: str, close_ch: str) -> str | None:
+    """Return text[start:end+1] where end is the index closing the bracket
+    opened at text[start], or None if unbalanced."""
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == open_ch:
+            depth += 1
+        elif text[i] == close_ch:
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return None
+
+
 # ------------------------------ score ------------------------------
 
 

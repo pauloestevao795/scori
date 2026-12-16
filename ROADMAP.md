@@ -428,6 +428,13 @@ not yet scheduled to a version, but worth tracking:
   search strategy (e.g. PyPI's own search-by-classifier JSON, or a
   third-party index) or the feature should be removed rather than fail
   silently.
+- **Ecosystem dispatch in `__main__.py` is duplicated across three call
+  sites** (`_compute_all`, `_cmd_friction`, `_cmd_monitor`) — each of the
+  13 ecosystems needs the same `elif lang == "x": ...` block copy-pasted
+  into all three, so it's easy to add a new ecosystem and forget one spot
+  (silently breaking `--lang x` for just one command). A single
+  `dict[str, tuple[scan_fn, compute_fn, load_transitive_fn]]` registry
+  would collapse this into one table and one dispatch site.
 - **PHP's OSV coverage is partial.** Packagist advisories on OSV lag behind
   the community-maintained
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).

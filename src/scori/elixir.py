@@ -43,7 +43,14 @@ from urllib.parse import quote
 import requests
 
 from ._types import Dependency, FrictionResult, VersionJump
-from .friction import CACHE_DIR, CACHE_TTL_SECONDS, _fetch_osv, _label, _version_jump
+from .friction import (
+    CACHE_DIR,
+    CACHE_TTL_SECONDS,
+    _fetch_osv,
+    _find_balanced,
+    _label,
+    _version_jump,
+)
 
 _SKIP_DIRS = frozenset({
     "_build", "deps", ".git", "node_modules", ".venv", "dist", "build",
@@ -53,20 +60,6 @@ _SKIP_DIRS = frozenset({
 _DEP_TUPLE_START_RE = re.compile(r"\{\s*:([A-Za-z_][A-Za-z0-9_]*)\s*,")
 _UNRESOLVABLE_OPTS_RE = re.compile(r"\b(?:path|git|github|in_umbrella)\s*:")
 _DEPS_FUNC_RE = re.compile(r"def(?:p)?\s+deps\s*(?:\([^)]*\))?\s*do\b")
-
-
-def _find_balanced(text: str, start: int, open_ch: str, close_ch: str) -> str | None:
-    """Return text[start:end+1] where end is the index closing the bracket
-    opened at text[start], or None if unbalanced."""
-    depth = 0
-    for i in range(start, len(text)):
-        if text[i] == open_ch:
-            depth += 1
-        elif text[i] == close_ch:
-            depth -= 1
-            if depth == 0:
-                return text[start : i + 1]
-    return None
 
 
 def _find_dep_tuples(text: str) -> list[tuple[str, str]]:

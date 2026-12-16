@@ -46,6 +46,7 @@ from .friction import (
     CACHE_TTL_SECONDS,
     _fetch_github_releases,
     _fetch_osv,
+    _find_balanced,
     _label,
     _version_jump,
 )
@@ -65,16 +66,9 @@ def _find_package_calls(text: str) -> list[str]:
     """Return each balanced `.package(...)` call substring in Package.swift."""
     calls: list[str] = []
     for m in re.finditer(r"\.package\s*\(", text):
-        start = m.end() - 1
-        depth = 0
-        for i in range(start, len(text)):
-            if text[i] == "(":
-                depth += 1
-            elif text[i] == ")":
-                depth -= 1
-                if depth == 0:
-                    calls.append(text[start : i + 1])
-                    break
+        call = _find_balanced(text, m.end() - 1, "(", ")")
+        if call is not None:
+            calls.append(call)
     return calls
 
 

@@ -43,6 +43,12 @@ semantic versioning [SemVer](https://semver.org/).
   poisoning results for an hour. Only a successfully-fetched result is
   cached now.
 
+### Changed
+
+- Hoisted the identical `_find_balanced()` bracket-scanner, previously
+  duplicated verbatim in the Elixir and Lua adapters (and reimplemented
+  separately in Swift's), into a single shared helper in `friction.py`.
+
 ## [1.10.0] - 2026-12-16
 
 ### Added
