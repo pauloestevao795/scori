@@ -284,7 +284,7 @@ directly from the manifest's `Version` attribute/element.
 
 ---
 
-## v1.4 — Ruby, PHP, and Dart / Flutter
+## v1.4 — Ruby, PHP, and Dart / Flutter ✅
 
 - [x] **Ruby ✅**: parse `Gemfile` (skipping `git:`/`path:`/`github:` sourced
   gems), resolve from `Gemfile.lock`, rubygems.org API. Reverse dependency
@@ -299,8 +299,13 @@ directly from the manifest's `Version` attribute/element.
   below) — not yet supplemented with the
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories),
   tracked as a future opportunity.
-- [ ] **Dart / Flutter**: parse `pubspec.yaml`, resolve from `pubspec.lock`,
-  pub.dev API, full OSV coverage
+- [x] **Dart / Flutter ✅**: parse `pubspec.yaml` `dependencies` +
+  `dev_dependencies` (skipping `sdk:`/`path:`/`git:` entries — Flutter SDK
+  and local/git packages aren't on pub.dev), resolve from `pubspec.lock`,
+  pub.dev API, full OSV coverage (`ecosystem=Pub`). Adds `pyyaml` as a new
+  runtime dependency to parse the YAML manifest/lockfile (via
+  `yaml.safe_load` only). `compute_dart()`/`scan_dart()` are part of the
+  stable public API.
 
 ---
 

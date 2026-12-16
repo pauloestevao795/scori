@@ -131,7 +131,20 @@ def _compute_all(
             )
 
         runner = _run_php
+    elif lang == "dart":
+        from .dart import compute_dart, load_transitive_counts_dart
+        transitive = load_transitive_counts_dart(project_root)
+
+        def _run_dart(d: Dependency) -> FrictionResult:
+            return compute_dart(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_dart
     elif lang == "auto":
+        from .dart import compute_dart, load_transitive_counts_dart
         from .dotnet import compute_dotnet, load_transitive_counts_dotnet
         from .golang import compute_go, load_transitive_counts_go
         from .java import compute_java, load_transitive_counts_java
@@ -147,6 +160,7 @@ def _compute_all(
         transitive_dotnet = load_transitive_counts_dotnet(project_root)
         transitive_ruby = load_transitive_counts_ruby(project_root)
         transitive_php = load_transitive_counts_php(project_root)
+        transitive_dart = load_transitive_counts_dart(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
             if d["source_file"] == "package.json":
@@ -191,6 +205,12 @@ def _compute_all(
                 return compute_php(
                     d,
                     transitive_affected=transitive_php.get(d["name"].lower(), 0),
+                    project_root=project_root,
+                )
+            if d["source_file"] == "pubspec.yaml":
+                return compute_dart(
+                    d,
+                    transitive_affected=transitive_dart.get(d["name"].lower(), 0),
                     project_root=project_root,
                 )
             return compute(
@@ -390,6 +410,9 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     elif lang == "php":
         from .php import scan_php
         raw_deps = scan_php(args.path)
+    elif lang == "dart":
+        from .dart import scan_dart
+        raw_deps = scan_dart(args.path)
     elif lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
@@ -506,6 +529,9 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
         elif lang == "php":
             from .php import scan_php
             raw_deps = scan_php(args.path)
+        elif lang == "dart":
+            from .dart import scan_dart
+            raw_deps = scan_dart(args.path)
         elif lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
@@ -1192,7 +1218,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php",
+            "java", "dotnet", "ruby", "php", "dart",
         ],
         default="auto",
         help=(
@@ -1222,7 +1248,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php",
+            "java", "dotnet", "ruby", "php", "dart",
         ],
         default="auto",
         help=(

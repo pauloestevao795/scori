@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.7.0] - 2026-12-16
+
+### Added
+
+- **Dart / Flutter ecosystem support** (`--lang dart`): parses
+  `pubspec.yaml`'s `dependencies`/`dev_dependencies` (skipping
+  `sdk:`/`path:`/`git:` entries, which aren't published to pub.dev),
+  resolves pinned versions from `pubspec.lock`, scores dependencies via
+  the pub.dev package API, and maps OSV advisories for `ecosystem=Pub`
+  (full coverage).
+- `compute_dart()` and `scan_dart()` join the stable public API, wired
+  into `scori friction --lang dart`, `scori monitor --lang dart`, and
+  `--lang auto` / `scori report`.
+- This completes the v1.4 roadmap milestone (Ruby + PHP + Dart/Flutter).
+
+### Changed
+
+- Added `pyyaml>=6.0` as a new runtime dependency (plus `types-pyyaml`
+  for the dev/type-check toolchain) to parse `pubspec.yaml`/`pubspec.lock`.
+  Only `yaml.safe_load()` is used, consistent with the project's existing
+  no-unsafe-deserialization posture.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added

@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, and **PHP** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, and **Dart / Flutter** projects — including monorepos with any combination.
 
 ## Install
 
@@ -51,6 +51,7 @@ scori friction --path . --lang java
 scori friction --path . --lang dotnet
 scori friction --path . --lang ruby
 scori friction --path . --lang php
+scori friction --path . --lang dart
 ```
 
 ### Monitor, update, and fix
@@ -102,6 +103,7 @@ scori scan --path .
 | **C# / .NET** | `*.csproj`, `packages.config` | — |
 | **Ruby** | `Gemfile` | `Gemfile.lock` |
 | **PHP** | `composer.json` | `composer.lock` |
+| **Dart / Flutter** | `pubspec.yaml` | `pubspec.lock` |
 
 ### Polyglot monorepos
 
@@ -117,6 +119,7 @@ my-project/
   legacy/   ← App.csproj
   blog/     ← Gemfile, Gemfile.lock
   cms/      ← composer.json, composer.lock
+  mobile/   ← pubspec.yaml, pubspec.lock
 ```
 
 ```bash
@@ -196,9 +199,10 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp for NuGet |
 | `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates for a gem |
 | `https://repo.packagist.org/p2/{vendor}/{package}.json` | All published versions + publish dates for a Packagist package |
+| `https://pub.dev/api/packages/{package}` | All published versions + publish dates for a pub.dev package |
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + more) |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + more) |
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -212,14 +216,14 @@ Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Regis
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, and `scan_php()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, and `scan_dart()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
     compute, compute_npm, compute_go, compute_rust,
-    compute_java, compute_dotnet, compute_ruby, compute_php,
+    compute_java, compute_dotnet, compute_ruby, compute_php, compute_dart,
     scan, scan_npm, scan_go, scan_rust,
-    scan_java, scan_dotnet, scan_ruby, scan_php, scan_all,
+    scan_java, scan_dotnet, scan_ruby, scan_php, scan_dart, scan_all,
     Dependency, FrictionResult,
 )
 
@@ -235,6 +239,7 @@ java_deps   = scan_java("/path/to/project")
 dotnet_deps = scan_dotnet("/path/to/project")
 ruby_deps   = scan_ruby("/path/to/project")
 php_deps    = scan_php("/path/to/project")
+dart_deps   = scan_dart("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -290,6 +295,13 @@ result = compute_php(Dependency(
     name="monolog/monolog",
     version_spec="^2.0",
     source_file="composer.json",
+))
+
+# Score a Dart (pub.dev) dependency
+result = compute_dart(Dependency(
+    name="http",
+    version_spec="0.13.0",
+    source_file="pubspec.yaml",
 ))
 
 print(result["score"])           # e.g. 12
@@ -376,7 +388,7 @@ packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all eco
 - **v1.1 ✅** — Node.js ecosystem (`package.json`, npm registry, OSV, all lockfile formats, polyglot auto-detection)
 - **v1.2 ✅** — Go (`go.mod`/`go.sum`, proxy.golang.org) and Rust (`Cargo.toml`/`Cargo.lock`, crates.io) ecosystems
 - **v1.3 ✅** — Java (`pom.xml`/`build.gradle`, Maven Central) and C# / .NET (`*.csproj`, NuGet) ecosystems
-- **v1.4** — Ruby ✅ (`Gemfile`, rubygems.org) and PHP ✅ (`composer.json`, Packagist); Dart / Flutter pending
+- **v1.4 ✅** — Ruby (`Gemfile`, rubygems.org), PHP (`composer.json`, Packagist), and Dart / Flutter (`pubspec.yaml`, pub.dev) ecosystems
 
 See [ROADMAP.md](ROADMAP.md) for the full multi-ecosystem plan.
 
