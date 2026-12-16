@@ -95,7 +95,20 @@ def _compute_all(
             )
 
         runner = _run_java
+    elif lang == "dotnet":
+        from .dotnet import compute_dotnet, load_transitive_counts_dotnet
+        transitive = load_transitive_counts_dotnet(project_root)
+
+        def _run_dotnet(d: Dependency) -> FrictionResult:
+            return compute_dotnet(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_dotnet
     elif lang == "auto":
+        from .dotnet import compute_dotnet, load_transitive_counts_dotnet
         from .golang import compute_go, load_transitive_counts_go
         from .java import compute_java, load_transitive_counts_java
         from .npm import compute_npm, load_transitive_counts_npm
@@ -105,6 +118,7 @@ def _compute_all(
         transitive_go = load_transitive_counts_go(project_root)
         transitive_rust = load_transitive_counts_rust(project_root)
         transitive_java = load_transitive_counts_java(project_root)
+        transitive_dotnet = load_transitive_counts_dotnet(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
             if d["source_file"] == "package.json":
@@ -129,6 +143,14 @@ def _compute_all(
                 return compute_java(
                     d,
                     transitive_affected=transitive_java.get(d["name"].lower(), 0),
+                    project_root=project_root,
+                )
+            if d["source_file"].endswith(".csproj") or (
+                d["source_file"] == "packages.config"
+            ):
+                return compute_dotnet(
+                    d,
+                    transitive_affected=transitive_dotnet.get(d["name"].lower(), 0),
                     project_root=project_root,
                 )
             return compute(
@@ -319,6 +341,9 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     elif lang == "java":
         from .java import scan_java
         raw_deps = scan_java(args.path)
+    elif lang == "dotnet":
+        from .dotnet import scan_dotnet
+        raw_deps = scan_dotnet(args.path)
     elif lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
@@ -426,6 +451,9 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
         elif lang == "java":
             from .java import scan_java
             raw_deps = scan_java(args.path)
+        elif lang == "dotnet":
+            from .dotnet import scan_dotnet
+            raw_deps = scan_dotnet(args.path)
         elif lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
@@ -1110,7 +1138,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_fric.add_argument(
         "--lang",
-        choices=["auto", "python", "npm", "go", "rust", "java"],
+        choices=["auto", "python", "npm", "go", "rust", "java", "dotnet"],
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"
@@ -1137,7 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_mon.add_argument(
         "--lang",
-        choices=["auto", "python", "npm", "go", "rust", "java"],
+        choices=["auto", "python", "npm", "go", "rust", "java", "dotnet"],
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"

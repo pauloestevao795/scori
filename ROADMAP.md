@@ -248,7 +248,7 @@ the friction signal high-quality from day one.
 
 ---
 
-## v1.3 — Java and C# / .NET
+## v1.3 — Java and C# / .NET ✅
 
 Enterprise ecosystems with high update friction in practice — exactly the
 problem scori was built to quantify.
@@ -269,11 +269,18 @@ problem scori was built to quantify.
 literal `group:artifact:version` string coordinates in `build.gradle(.kts)`
 are parsed. Tracked as a future opportunity below.
 
-### C# / .NET
+### C# / .NET ✅
 
-- [ ] Parse `*.csproj` and legacy `packages.config`
-- [ ] Fetch metadata from the NuGet V3 API
-- [ ] OSV NuGet ecosystem coverage
+- [x] Parse `*.csproj` (SDK-style and legacy, attribute or nested
+  `<Version>` element) and legacy `packages.config`
+- [x] Fetch metadata from the NuGet V3 API (flat-container for the version
+  list, registration API for per-version publish timestamps)
+- [x] OSV NuGet ecosystem coverage
+- [x] `compute_dotnet()` and `scan_dotnet()` in stable public API
+
+**Known limitation:** no lockfile is parsed (`packages.lock.json` is
+opt-in and rarely committed), so the installed version is always read
+directly from the manifest's `Version` attribute/element.
 
 ---
 

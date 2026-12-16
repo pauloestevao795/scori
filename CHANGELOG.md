@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.4.0] - 2026-12-16
+
+### Added
+
+- **C# / .NET ecosystem support** (`--lang dotnet`): parses `*.csproj`
+  (SDK-style and legacy, both attribute and nested `<Version>` form) and
+  legacy `packages.config`, fetches metadata from the NuGet V3
+  flat-container and registration APIs, and maps OSV advisories for
+  `ecosystem=NuGet`. `compute_dotnet()` and `scan_dotnet()` are part of the
+  stable public API and wired into `scori friction --lang dotnet`,
+  `scori monitor --lang dotnet`, and `--lang auto` / `scori report`.
+- This completes the v1.3 roadmap milestone (Java + C# / .NET).
+
+### Known limitation
+
+- No .NET lockfile is parsed (`packages.lock.json` is opt-in and rarely
+  committed) — the installed version is read directly from the manifest.
+
 ## [1.3.0] - 2026-12-16
 
 ### Added

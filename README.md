@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, and **Java** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, and **C# / .NET** projects — including monorepos with any combination.
 
 ## Install
 
@@ -48,6 +48,7 @@ scori friction --path . --lang npm
 scori friction --path . --lang go
 scori friction --path . --lang rust
 scori friction --path . --lang java
+scori friction --path . --lang dotnet
 ```
 
 ### Monitor, update, and fix
@@ -96,6 +97,7 @@ scori scan --path .
 | **Go** | `go.mod` | `go.sum` |
 | **Rust** | `Cargo.toml` | `Cargo.lock` (v1/v2/v3) |
 | **Java** | `pom.xml`, `build.gradle`, `build.gradle.kts` | `gradle.lockfile` |
+| **C# / .NET** | `*.csproj`, `packages.config` | — |
 
 ### Polyglot monorepos
 
@@ -108,11 +110,12 @@ my-project/
   service/  ← go.mod, go.sum
   agent/    ← Cargo.toml, Cargo.lock
   api/      ← pom.xml
+  legacy/   ← App.csproj
 ```
 
 ```bash
 cd my-project
-scori friction --path .   # Python + npm + Go + Rust + Java deps, single table
+scori friction --path .   # Python + npm + Go + Rust + Java + .NET deps, one table
 ```
 
 ### Example output
@@ -183,9 +186,11 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://proxy.golang.org/{module}/@v/{version}.info` | Per-version publish timestamp for Go |
 | `https://crates.io/api/v1/crates/{name}` | Latest version, publish dates, yanked status for Rust |
 | `https://search.maven.org/solrsearch/select` | Latest version and publish timestamp for Java (Maven Central) |
+| `https://api.nuget.org/v3-flatcontainer/{id}/index.json` | All published versions for a NuGet package |
+| `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp for NuGet |
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + more) |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + more) |
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -199,24 +204,25 @@ Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Regis
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, and `scan_java()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, and `scan_dotnet()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
-    compute, compute_npm, compute_go, compute_rust, compute_java,
-    scan, scan_npm, scan_go, scan_rust, scan_java, scan_all,
+    compute, compute_npm, compute_go, compute_rust, compute_java, compute_dotnet,
+    scan, scan_npm, scan_go, scan_rust, scan_java, scan_dotnet, scan_all,
     Dependency, FrictionResult,
 )
 
-# Polyglot scan — Python + npm + Go + Rust + Java in one call
+# Polyglot scan — Python + npm + Go + Rust + Java + .NET in one call
 deps = scan_all("/path/to/project")
 
 # Per-ecosystem scans
-py_deps   = scan("/path/to/project")
-npm_deps  = scan_npm("/path/to/project")
-go_deps   = scan_go("/path/to/project")
-rust_deps = scan_rust("/path/to/project")
-java_deps = scan_java("/path/to/project")
+py_deps     = scan("/path/to/project")
+npm_deps    = scan_npm("/path/to/project")
+go_deps     = scan_go("/path/to/project")
+rust_deps   = scan_rust("/path/to/project")
+java_deps   = scan_java("/path/to/project")
+dotnet_deps = scan_dotnet("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -251,6 +257,13 @@ result = compute_java(Dependency(
     name="com.google.guava:guava",
     version_spec="30.0-jre",
     source_file="pom.xml",
+))
+
+# Score a C#/.NET (NuGet) dependency
+result = compute_dotnet(Dependency(
+    name="Newtonsoft.Json",
+    version_spec="12.0.1",
+    source_file="App.csproj",
 ))
 
 print(result["score"])           # e.g. 12
@@ -336,7 +349,7 @@ packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all eco
 - **v1.0 ✅** — stable API, `Pipfile`/`conda.yml` support, parallel HTTP fetch, integration tests
 - **v1.1 ✅** — Node.js ecosystem (`package.json`, npm registry, OSV, all lockfile formats, polyglot auto-detection)
 - **v1.2 ✅** — Go (`go.mod`/`go.sum`, proxy.golang.org) and Rust (`Cargo.toml`/`Cargo.lock`, crates.io) ecosystems
-- **v1.3** — Java ✅ (`pom.xml`/`build.gradle`, Maven Central) and C# / .NET (pending)
+- **v1.3 ✅** — Java (`pom.xml`/`build.gradle`, Maven Central) and C# / .NET (`*.csproj`, NuGet) ecosystems
 
 See [ROADMAP.md](ROADMAP.md) for the full multi-ecosystem plan.
 
