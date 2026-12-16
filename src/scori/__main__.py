@@ -143,6 +143,18 @@ def _compute_all(
             )
 
         runner = _run_dart
+    elif lang == "swift":
+        from .swift import compute_swift, load_transitive_counts_swift
+        transitive = load_transitive_counts_swift(project_root)
+
+        def _run_swift(d: Dependency) -> FrictionResult:
+            return compute_swift(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_swift
     elif lang == "auto":
         from .dart import compute_dart, load_transitive_counts_dart
         from .dotnet import compute_dotnet, load_transitive_counts_dotnet
@@ -152,6 +164,7 @@ def _compute_all(
         from .php import compute_php, load_transitive_counts_php
         from .ruby import compute_ruby, load_transitive_counts_ruby
         from .rust import compute_rust, load_transitive_counts_rust
+        from .swift import compute_swift, load_transitive_counts_swift
         transitive_py = load_transitive_counts(project_root)
         transitive_npm = load_transitive_counts_npm(project_root)
         transitive_go = load_transitive_counts_go(project_root)
@@ -161,6 +174,7 @@ def _compute_all(
         transitive_ruby = load_transitive_counts_ruby(project_root)
         transitive_php = load_transitive_counts_php(project_root)
         transitive_dart = load_transitive_counts_dart(project_root)
+        transitive_swift = load_transitive_counts_swift(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
             if d["source_file"] == "package.json":
@@ -211,6 +225,12 @@ def _compute_all(
                 return compute_dart(
                     d,
                     transitive_affected=transitive_dart.get(d["name"].lower(), 0),
+                    project_root=project_root,
+                )
+            if d["source_file"] == "Package.swift":
+                return compute_swift(
+                    d,
+                    transitive_affected=transitive_swift.get(d["name"].lower(), 0),
                     project_root=project_root,
                 )
             return compute(
@@ -413,6 +433,9 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     elif lang == "dart":
         from .dart import scan_dart
         raw_deps = scan_dart(args.path)
+    elif lang == "swift":
+        from .swift import scan_swift
+        raw_deps = scan_swift(args.path)
     elif lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
@@ -532,6 +555,9 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
         elif lang == "dart":
             from .dart import scan_dart
             raw_deps = scan_dart(args.path)
+        elif lang == "swift":
+            from .swift import scan_swift
+            raw_deps = scan_swift(args.path)
         elif lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
@@ -1218,7 +1244,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart",
+            "java", "dotnet", "ruby", "php", "dart", "swift",
         ],
         default="auto",
         help=(
@@ -1248,7 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
         "--lang",
         choices=[
             "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart",
+            "java", "dotnet", "ruby", "php", "dart", "swift",
         ],
         default="auto",
         help=(

@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.8.0] - 2026-12-16
+
+### Added
+
+- **Swift ecosystem support** (`--lang swift`): parses `Package.swift`'s
+  `.package(url:...)` dependency declarations with a balanced-paren scanner
+  (the manifest is executable Swift source, not a declarative format, so a
+  plain regex can't handle nested calls like `.upToNextMajor(from:...)`),
+  resolves pinned versions from `Package.resolved` (both the v1 and the
+  v2/v3 pin-format JSON), and scores dependencies via the GitHub Releases
+  API for github.com-hosted packages (the common case), mapping OSV
+  advisories for `ecosystem=SwiftURL` (keyed on the full repository URL).
+- `compute_swift()` and `scan_swift()` join the stable public API, wired
+  into `scori friction --lang swift`, `scori monitor --lang swift`, and
+  `--lang auto` / `scori report`.
+
+### Known limitation
+
+- Swift Package Index's metadata API requires an auth token for most
+  endpoints, which would break scori's "no account required" guarantee.
+  Non-GitHub-hosted Swift packages therefore can't be resolved and fall
+  back to an "unknown" version jump with no CVE/maintenance signal.
+- `Package.resolved` pins are a flat list, not a dependency graph, so
+  `load_transitive_counts_swift()` always returns `{}` (same limitation as
+  Java, C#/.NET, and Dart).
+
 ## [1.7.0] - 2026-12-16
 
 ### Added

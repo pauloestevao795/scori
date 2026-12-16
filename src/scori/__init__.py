@@ -16,6 +16,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     compute_ruby()    — score a single Ruby (RubyGems) dependency → FrictionResult
     compute_php()     — score a single PHP (Packagist) dependency → FrictionResult
     compute_dart()    — score a single Dart (pub.dev) dependency → FrictionResult
+    compute_swift()   — score a single Swift (SwiftPM) dependency → FrictionResult
     scan()            — discover Python dependencies in a project tree
     scan_npm()        — discover npm dependencies in a project tree
     scan_go()         — discover Go dependencies in a project tree
@@ -25,6 +26,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     scan_ruby()       — discover Ruby (RubyGems) dependencies in a project tree
     scan_php()        — discover PHP (Packagist) dependencies in a project tree
     scan_dart()       — discover Dart (pub.dev) dependencies in a project tree
+    scan_swift()      — discover Swift (SwiftPM) dependencies in a project tree
     scan_all()        — discover all supported ecosystems in a project tree
 """
 
@@ -39,8 +41,9 @@ from .php import compute_php, scan_php
 from .ruby import compute_ruby, scan_ruby
 from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
+from .swift import compute_swift, scan_swift
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"
 __all__ = [
     "__version__",
     "compute",
@@ -52,6 +55,7 @@ __all__ = [
     "compute_ruby",
     "compute_php",
     "compute_dart",
+    "compute_swift",
     "scan",
     "scan_all",
     "scan_npm",
@@ -62,6 +66,7 @@ __all__ = [
     "scan_ruby",
     "scan_php",
     "scan_dart",
+    "scan_swift",
     "Dependency",
     "FrictionLabel",
     "FrictionResult",

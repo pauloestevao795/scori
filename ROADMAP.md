@@ -196,7 +196,7 @@ and a lockfile parser.
 | **C# / .NET** | `*.csproj` / `packages.config` | — | NuGet API | ✓ |
 | **PHP** | `composer.json` | `composer.lock` | Packagist API | partial |
 | **Dart / Flutter** | `pubspec.yaml` | `pubspec.lock` | pub.dev API | ✓ |
-| **Swift** | `Package.swift` | `Package.resolved` | Swift Package Index API | limited |
+| **Swift** | `Package.swift` | `Package.resolved` | GitHub Releases API (github.com-hosted) | limited |
 | **Elixir** | `mix.exs` | `mix.lock` | Hex.pm API | — |
 | **Lua** | `*.rockspec` | — | LuaRocks API | — |
 
@@ -314,8 +314,19 @@ directly from the manifest's `Version` attribute/element.
 Lower-priority ecosystems with limited or no OSV coverage; friction score is
 still meaningful via version-jump and maintenance signals even without CVE data.
 
-- [ ] **Swift**: parse `Package.swift`, resolve from `Package.resolved`,
-  Swift Package Index API; CVE data limited to GitHub Advisory Database entries
+- [x] **Swift ✅**: parses `Package.swift` (balanced-paren scan of
+  `.package(url:...)` calls — the manifest is executable Swift source, not a
+  declarative format), resolves installed versions from `Package.resolved`
+  (v1 and v2/v3 pin formats). Swift Package Index's metadata API requires an
+  auth token for most endpoints, which would break scori's "no account
+  required" guarantee — so for github.com-hosted packages (the common case),
+  latest-version data comes from the GitHub Releases API instead (same
+  source `golang.py` already uses for Go modules). CVE data via OSV's
+  `SwiftURL` ecosystem, keyed on the full repository URL.
+  - Known limitation: non-GitHub-hosted packages can't be resolved and fall
+    back to an "unknown" version jump. `Package.resolved` pins are a flat
+    list, not a dependency graph, so `load_transitive_counts_swift()` always
+    returns `{}` (same limitation as Java/.NET/Dart).
 - [ ] **Elixir**: parse `mix.exs`, resolve from `mix.lock`, Hex.pm API;
   no OSV coverage — score based on version-jump and maintenance signals only
 - [ ] **Lua**: parse `*.rockspec`, LuaRocks API; no OSV coverage — score based

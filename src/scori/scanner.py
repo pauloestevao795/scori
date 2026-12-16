@@ -238,7 +238,7 @@ def scan(project_path: str | Path) -> list[Dependency]:
 
 def scan_all(project_path: str | Path) -> list[Dependency]:
     """Scan all supported ecosystems (Python + npm + Go + Rust + Java +
-    C#/.NET + Ruby + PHP + Dart) under project_path.
+    C#/.NET + Ruby + PHP + Dart + Swift) under project_path.
 
     Combines manifests from all ecosystems without cross-ecosystem deduplication —
     a package name can exist in multiple registries and each is a distinct entry.
@@ -252,6 +252,7 @@ def scan_all(project_path: str | Path) -> list[Dependency]:
     from .php import scan_php
     from .ruby import scan_ruby
     from .rust import scan_rust
+    from .swift import scan_swift
 
     return (
         scan(project_path)
@@ -263,4 +264,5 @@ def scan_all(project_path: str | Path) -> list[Dependency]:
         + scan_ruby(project_path)
         + scan_php(project_path)
         + scan_dart(project_path)
+        + scan_swift(project_path)
     )
