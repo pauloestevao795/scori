@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.3.0] - 2026-12-16
+
+### Added
+
+- **Java ecosystem support** (`--lang java`): parses `pom.xml` (Maven) and
+  `build.gradle` / `build.gradle.kts` (Gradle), resolves pinned versions
+  from `gradle.lockfile` where present, fetches metadata from the Maven
+  Central Search API, and maps OSV advisories for `ecosystem=Maven`.
+  `compute_java()` and `scan_java()` are part of the stable public API and
+  wired into `scori friction --lang java`, `scori monitor --lang java`,
+  and `--lang auto` / `scori report` (via `scan_all()`).
+- Maven version qualifiers (`-jre`, `.Final`, `-SNAPSHOT`, `.RELEASE`, ...)
+  are stripped before classifying the version jump, so real-world
+  coordinates (e.g. Guava's `30.0-jre` → `33.4.8-jre`) are correctly
+  classified as major/minor/patch instead of falling back to `unknown`.
+
+### Known limitation
+
+- Gradle version catalogs (`libs.versions.toml`) and Maven parent-POM
+  `dependencyManagement` inheritance are not resolved yet — see
+  ROADMAP.md § Future opportunities.
+
 ## [1.2.5] - 2026-12-16
 
 ### Security

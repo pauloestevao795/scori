@@ -253,12 +253,21 @@ the friction signal high-quality from day one.
 Enterprise ecosystems with high update friction in practice — exactly the
 problem scori was built to quantify.
 
-### Java
+### Java ✅
 
-- [ ] Parse `pom.xml` (Maven) and `build.gradle` / `build.gradle.kts` (Gradle)
-- [ ] Resolve pinned versions from `gradle.lockfile` where present
-- [ ] Fetch metadata from Maven Central Search API
-- [ ] Map OSV advisories for Maven ecosystem
+- [x] Parse `pom.xml` (Maven) and `build.gradle` / `build.gradle.kts` (Gradle)
+- [x] Resolve pinned versions from `gradle.lockfile` where present
+- [x] Fetch metadata from Maven Central Search API
+- [x] Map OSV advisories for Maven ecosystem
+- [x] `compute_java()` and `scan_java()` in stable public API
+- [x] Strip Maven version qualifiers (`-jre`, `.Final`, `-SNAPSHOT`, ...) before
+  classifying the version jump, so real-world coordinates (e.g. Guava's
+  `30.0-jre`) don't silently fall back to `unknown`/0 points
+
+**Known limitation:** Gradle version catalogs (`libs.versions.toml` +
+`implementation(libs.guava)`-style references) are not resolved — only
+literal `group:artifact:version` string coordinates in `build.gradle(.kts)`
+are parsed. Tracked as a future opportunity below.
 
 ### C# / .NET
 
@@ -307,17 +316,36 @@ scori has a deliberate scope. The following are explicitly out of scope:
 
 ---
 
+## Future opportunities
+
+Gaps and ideas surfaced while working on the ecosystem expansion above —
+not yet scheduled to a version, but worth tracking:
+
+- **`scori update` and `scori fix` are Python-only.** Both commands call the
+  Python-only `scan()` / `compute()` path directly instead of `scan_all()` /
+  `_compute_all(lang=...)` like `friction` and `monitor` do. This means the
+  two commands with the most real-world leverage — rewriting manifests and
+  opening an automated update PR — silently do nothing for npm, Go, Rust,
+  Java, or any ecosystem added below, even though those ecosystems are
+  fully scored. Extending manifest write-back (`fix.py`'s `_update_line` /
+  `_apply_updates`) to `package.json`, `go.mod`, `Cargo.toml`, and
+  `pom.xml` / Gradle files is the highest-leverage next step, bigger in
+  scope than any single new ecosystem parser.
+- **Gradle version catalogs** (`gradle/libs.versions.toml` with
+  `implementation(libs.guava)`-style references) are not resolved by the
+  Java adapter — only literal `group:artifact:version` string coordinates.
+  Increasingly the default in new Gradle projects since Gradle 7.4.
+- **Maven parent POM / `dependencyManagement` inheritance** is not
+  resolved — a multi-module Maven project that pins versions in a parent
+  `pom.xml`'s `<dependencyManagement>` will show unresolved
+  (`${property}` → empty) versions in child modules that omit an explicit
+  `<version>`.
+
 ## How to contribute
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
-full guide.
-
-**Priority areas for external contributions:**
-
-- Integration tests against well-known real-world projects
-- `Pipfile` / `Pipfile.lock` manifest parser
-- `conda.yml` environment file parser
-- Parallel HTTP fetching in `compute()` for faster multi-dependency runs
+full guide. The **Future opportunities** above and any unchecked item in
+the version sections are good starting points.
 
 Issues labelled **`good first issue`** on GitHub are the recommended starting
 point for new contributors.

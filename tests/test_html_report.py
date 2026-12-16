@@ -4,8 +4,8 @@ field sourced from manifest parsing or registry responses)."""
 
 from __future__ import annotations
 
-from scori._types import FrictionResult
 from scori.__main__ import _build_rich_html, _format_html
+from scori._types import FrictionResult
 
 _XSS_PAYLOAD = "<script>alert(1)</script>"
 

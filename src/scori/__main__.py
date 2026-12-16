@@ -83,14 +83,28 @@ def _compute_all(
             )
 
         runner = _run_rust
+    elif lang == "java":
+        from .java import compute_java, load_transitive_counts_java
+        transitive = load_transitive_counts_java(project_root)
+
+        def _run_java(d: Dependency) -> FrictionResult:
+            return compute_java(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_java
     elif lang == "auto":
         from .golang import compute_go, load_transitive_counts_go
+        from .java import compute_java, load_transitive_counts_java
         from .npm import compute_npm, load_transitive_counts_npm
         from .rust import compute_rust, load_transitive_counts_rust
         transitive_py = load_transitive_counts(project_root)
         transitive_npm = load_transitive_counts_npm(project_root)
         transitive_go = load_transitive_counts_go(project_root)
         transitive_rust = load_transitive_counts_rust(project_root)
+        transitive_java = load_transitive_counts_java(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
             if d["source_file"] == "package.json":
@@ -109,6 +123,12 @@ def _compute_all(
                 return compute_rust(
                     d,
                     transitive_affected=transitive_rust.get(d["name"].lower(), 0),
+                    project_root=project_root,
+                )
+            if d["source_file"] in ("pom.xml", "build.gradle", "build.gradle.kts"):
+                return compute_java(
+                    d,
+                    transitive_affected=transitive_java.get(d["name"].lower(), 0),
                     project_root=project_root,
                 )
             return compute(
@@ -296,6 +316,9 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     elif lang == "rust":
         from .rust import scan_rust
         raw_deps = scan_rust(args.path)
+    elif lang == "java":
+        from .java import scan_java
+        raw_deps = scan_java(args.path)
     elif lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
@@ -400,6 +423,9 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
         elif lang == "rust":
             from .rust import scan_rust
             raw_deps = scan_rust(args.path)
+        elif lang == "java":
+            from .java import scan_java
+            raw_deps = scan_java(args.path)
         elif lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
@@ -1084,7 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_fric.add_argument(
         "--lang",
-        choices=["auto", "python", "npm", "go", "rust"],
+        choices=["auto", "python", "npm", "go", "rust", "java"],
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"
@@ -1111,7 +1137,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_mon.add_argument(
         "--lang",
-        choices=["auto", "python", "npm", "go", "rust"],
+        choices=["auto", "python", "npm", "go", "rust", "java"],
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"

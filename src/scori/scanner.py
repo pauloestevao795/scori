@@ -237,13 +237,15 @@ def scan(project_path: str | Path) -> list[Dependency]:
 
 
 def scan_all(project_path: str | Path) -> list[Dependency]:
-    """Scan all supported ecosystems (Python + npm + Go + Rust) under project_path.
+    """Scan all supported ecosystems (Python + npm + Go + Rust + Java) under
+    project_path.
 
     Combines manifests from all ecosystems without cross-ecosystem deduplication —
     a package name can exist in multiple registries and each is a distinct entry.
     Within each ecosystem, duplicates are still suppressed.
     """
     from .golang import scan_go
+    from .java import scan_java
     from .npm import scan_npm  # lazy imports to avoid circular deps
     from .rust import scan_rust
 
@@ -252,4 +254,5 @@ def scan_all(project_path: str | Path) -> list[Dependency]:
         + scan_npm(project_path)
         + scan_go(project_path)
         + scan_rust(project_path)
+        + scan_java(project_path)
     )
