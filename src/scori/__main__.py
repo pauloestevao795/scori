@@ -29,6 +29,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import __version__
+from ._registry import ECOSYSTEMS, load_ecosystem
 from ._types import Dependency, FrictionResult
 from .config import ScoriConfig
 from .friction import compute
@@ -36,6 +37,8 @@ from .history import compute_trends, load_history, save_snapshot
 from .lockfile import detect_update_conflicts, load_transitive_counts
 from .scanner import scan
 from .summarise import summarise
+
+_LANG_CHOICES = ["auto", "python", *ECOSYSTEMS.keys()]
 
 console = Console()
 
@@ -47,232 +50,24 @@ def _compute_all(
     lang: str = "python",
 ) -> list[FrictionResult]:
     runner: Callable[[Dependency], FrictionResult]
-    if lang == "npm":
-        from .npm import compute_npm, load_transitive_counts_npm
-        transitive = load_transitive_counts_npm(project_root)
-
-        def _run_npm(d: Dependency) -> FrictionResult:
-            return compute_npm(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_npm
-    elif lang == "go":
-        from .golang import compute_go, load_transitive_counts_go
-        transitive = load_transitive_counts_go(project_root)
-
-        def _run_go(d: Dependency) -> FrictionResult:
-            return compute_go(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_go
-    elif lang == "rust":
-        from .rust import compute_rust, load_transitive_counts_rust
-        transitive = load_transitive_counts_rust(project_root)
-
-        def _run_rust(d: Dependency) -> FrictionResult:
-            return compute_rust(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_rust
-    elif lang == "java":
-        from .java import compute_java, load_transitive_counts_java
-        transitive = load_transitive_counts_java(project_root)
-
-        def _run_java(d: Dependency) -> FrictionResult:
-            return compute_java(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_java
-    elif lang == "dotnet":
-        from .dotnet import compute_dotnet, load_transitive_counts_dotnet
-        transitive = load_transitive_counts_dotnet(project_root)
-
-        def _run_dotnet(d: Dependency) -> FrictionResult:
-            return compute_dotnet(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_dotnet
-    elif lang == "ruby":
-        from .ruby import compute_ruby, load_transitive_counts_ruby
-        transitive = load_transitive_counts_ruby(project_root)
-
-        def _run_ruby(d: Dependency) -> FrictionResult:
-            return compute_ruby(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_ruby
-    elif lang == "php":
-        from .php import compute_php, load_transitive_counts_php
-        transitive = load_transitive_counts_php(project_root)
-
-        def _run_php(d: Dependency) -> FrictionResult:
-            return compute_php(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_php
-    elif lang == "dart":
-        from .dart import compute_dart, load_transitive_counts_dart
-        transitive = load_transitive_counts_dart(project_root)
-
-        def _run_dart(d: Dependency) -> FrictionResult:
-            return compute_dart(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_dart
-    elif lang == "swift":
-        from .swift import compute_swift, load_transitive_counts_swift
-        transitive = load_transitive_counts_swift(project_root)
-
-        def _run_swift(d: Dependency) -> FrictionResult:
-            return compute_swift(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_swift
-    elif lang == "elixir":
-        from .elixir import compute_elixir, load_transitive_counts_elixir
-        transitive = load_transitive_counts_elixir(project_root)
-
-        def _run_elixir(d: Dependency) -> FrictionResult:
-            return compute_elixir(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_elixir
-    elif lang == "lua":
-        from .lua import compute_lua, load_transitive_counts_lua
-        transitive = load_transitive_counts_lua(project_root)
-
-        def _run_lua(d: Dependency) -> FrictionResult:
-            return compute_lua(
-                d,
-                transitive_affected=transitive.get(d["name"].lower(), 0),
-                project_root=project_root,
-            )
-
-        runner = _run_lua
-    elif lang == "auto":
-        from .dart import compute_dart, load_transitive_counts_dart
-        from .dotnet import compute_dotnet, load_transitive_counts_dotnet
-        from .elixir import compute_elixir, load_transitive_counts_elixir
-        from .golang import compute_go, load_transitive_counts_go
-        from .java import compute_java, load_transitive_counts_java
-        from .lua import compute_lua, load_transitive_counts_lua
-        from .npm import compute_npm, load_transitive_counts_npm
-        from .php import compute_php, load_transitive_counts_php
-        from .ruby import compute_ruby, load_transitive_counts_ruby
-        from .rust import compute_rust, load_transitive_counts_rust
-        from .swift import compute_swift, load_transitive_counts_swift
+    if lang == "auto":
+        ecosystems = {name: load_ecosystem(name) for name in ECOSYSTEMS}
+        transitives = {
+            name: eco.load_transitive_counts(project_root)
+            for name, eco in ecosystems.items()
+        }
         transitive_py = load_transitive_counts(project_root)
-        transitive_npm = load_transitive_counts_npm(project_root)
-        transitive_go = load_transitive_counts_go(project_root)
-        transitive_rust = load_transitive_counts_rust(project_root)
-        transitive_java = load_transitive_counts_java(project_root)
-        transitive_dotnet = load_transitive_counts_dotnet(project_root)
-        transitive_ruby = load_transitive_counts_ruby(project_root)
-        transitive_php = load_transitive_counts_php(project_root)
-        transitive_dart = load_transitive_counts_dart(project_root)
-        transitive_swift = load_transitive_counts_swift(project_root)
-        transitive_elixir = load_transitive_counts_elixir(project_root)
-        transitive_lua = load_transitive_counts_lua(project_root)
 
         def _run_auto(d: Dependency) -> FrictionResult:
-            if d["source_file"] == "package.json":
-                return compute_npm(
-                    d,
-                    transitive_affected=transitive_npm.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "go.mod":
-                return compute_go(
-                    d,
-                    transitive_affected=transitive_go.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "Cargo.toml":
-                return compute_rust(
-                    d,
-                    transitive_affected=transitive_rust.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] in ("pom.xml", "build.gradle", "build.gradle.kts"):
-                return compute_java(
-                    d,
-                    transitive_affected=transitive_java.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"].endswith(".csproj") or (
-                d["source_file"] == "packages.config"
-            ):
-                return compute_dotnet(
-                    d,
-                    transitive_affected=transitive_dotnet.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "Gemfile":
-                return compute_ruby(
-                    d,
-                    transitive_affected=transitive_ruby.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "composer.json":
-                return compute_php(
-                    d,
-                    transitive_affected=transitive_php.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "pubspec.yaml":
-                return compute_dart(
-                    d,
-                    transitive_affected=transitive_dart.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "Package.swift":
-                return compute_swift(
-                    d,
-                    transitive_affected=transitive_swift.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"] == "mix.exs":
-                return compute_elixir(
-                    d,
-                    transitive_affected=transitive_elixir.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
-            if d["source_file"].endswith(".rockspec"):
-                return compute_lua(
-                    d,
-                    transitive_affected=transitive_lua.get(d["name"].lower(), 0),
-                    project_root=project_root,
-                )
+            for name, eco in ecosystems.items():
+                if eco.spec.matches_source_file(d["source_file"]):
+                    return eco.compute(
+                        d,
+                        transitive_affected=transitives[name].get(
+                            d["name"].lower(), 0
+                        ),
+                        project_root=project_root,
+                    )
             return compute(
                 d,
                 transitive_affected=transitive_py.get(d["name"].lower(), 0),
@@ -281,6 +76,18 @@ def _compute_all(
             )
 
         runner = _run_auto
+    elif lang in ECOSYSTEMS:
+        eco = load_ecosystem(lang)
+        transitive = eco.load_transitive_counts(project_root)
+
+        def _run_lang(d: Dependency) -> FrictionResult:
+            return eco.compute(
+                d,
+                transitive_affected=transitive.get(d["name"].lower(), 0),
+                project_root=project_root,
+            )
+
+        runner = _run_lang
     else:
         transitive = load_transitive_counts(project_root)
 
@@ -449,42 +256,11 @@ def _cmd_friction(args: argparse.Namespace) -> int:
     threshold = args.threshold if args.threshold != 75 else cfg.threshold
     lang: str = getattr(args, "lang", "python")
 
-    if lang == "npm":
-        from .npm import scan_npm
-        raw_deps = scan_npm(args.path)
-    elif lang == "go":
-        from .golang import scan_go
-        raw_deps = scan_go(args.path)
-    elif lang == "rust":
-        from .rust import scan_rust
-        raw_deps = scan_rust(args.path)
-    elif lang == "java":
-        from .java import scan_java
-        raw_deps = scan_java(args.path)
-    elif lang == "dotnet":
-        from .dotnet import scan_dotnet
-        raw_deps = scan_dotnet(args.path)
-    elif lang == "ruby":
-        from .ruby import scan_ruby
-        raw_deps = scan_ruby(args.path)
-    elif lang == "php":
-        from .php import scan_php
-        raw_deps = scan_php(args.path)
-    elif lang == "dart":
-        from .dart import scan_dart
-        raw_deps = scan_dart(args.path)
-    elif lang == "swift":
-        from .swift import scan_swift
-        raw_deps = scan_swift(args.path)
-    elif lang == "elixir":
-        from .elixir import scan_elixir
-        raw_deps = scan_elixir(args.path)
-    elif lang == "lua":
-        from .lua import scan_lua
-        raw_deps = scan_lua(args.path)
-    elif lang == "auto":
+    if lang == "auto":
         from .scanner import scan_all
         raw_deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        raw_deps = load_ecosystem(lang).scan(args.path)
     else:
         raw_deps = scan(args.path)
     deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
@@ -577,42 +353,11 @@ def _cmd_monitor(args: argparse.Namespace) -> int:
             console.clear()
         first = False
 
-        if lang == "npm":
-            from .npm import scan_npm
-            raw_deps = scan_npm(args.path)
-        elif lang == "go":
-            from .golang import scan_go
-            raw_deps = scan_go(args.path)
-        elif lang == "rust":
-            from .rust import scan_rust
-            raw_deps = scan_rust(args.path)
-        elif lang == "java":
-            from .java import scan_java
-            raw_deps = scan_java(args.path)
-        elif lang == "dotnet":
-            from .dotnet import scan_dotnet
-            raw_deps = scan_dotnet(args.path)
-        elif lang == "ruby":
-            from .ruby import scan_ruby
-            raw_deps = scan_ruby(args.path)
-        elif lang == "php":
-            from .php import scan_php
-            raw_deps = scan_php(args.path)
-        elif lang == "dart":
-            from .dart import scan_dart
-            raw_deps = scan_dart(args.path)
-        elif lang == "swift":
-            from .swift import scan_swift
-            raw_deps = scan_swift(args.path)
-        elif lang == "elixir":
-            from .elixir import scan_elixir
-            raw_deps = scan_elixir(args.path)
-        elif lang == "lua":
-            from .lua import scan_lua
-            raw_deps = scan_lua(args.path)
-        elif lang == "auto":
+        if lang == "auto":
             from .scanner import scan_all
             raw_deps = scan_all(args.path)
+        elif lang in ECOSYSTEMS:
+            raw_deps = load_ecosystem(lang).scan(args.path)
         else:
             raw_deps = scan(args.path)
         deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
@@ -1294,10 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_fric.add_argument(
         "--lang",
-        choices=[
-            "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart", "swift", "elixir", "lua",
-        ],
+        choices=_LANG_CHOICES,
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"
@@ -1324,10 +1066,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_mon.add_argument(
         "--lang",
-        choices=[
-            "auto", "python", "npm", "go", "rust",
-            "java", "dotnet", "ruby", "php", "dart", "swift", "elixir", "lua",
-        ],
+        choices=_LANG_CHOICES,
         default="auto",
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"

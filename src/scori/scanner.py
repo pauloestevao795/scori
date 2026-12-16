@@ -244,29 +244,9 @@ def scan_all(project_path: str | Path) -> list[Dependency]:
     a package name can exist in multiple registries and each is a distinct entry.
     Within each ecosystem, duplicates are still suppressed.
     """
-    from .dart import scan_dart
-    from .dotnet import scan_dotnet
-    from .elixir import scan_elixir
-    from .golang import scan_go
-    from .java import scan_java
-    from .lua import scan_lua
-    from .npm import scan_npm  # lazy imports to avoid circular deps
-    from .php import scan_php
-    from .ruby import scan_ruby
-    from .rust import scan_rust
-    from .swift import scan_swift
+    from ._registry import ECOSYSTEMS, load_ecosystem
 
-    return (
-        scan(project_path)
-        + scan_npm(project_path)
-        + scan_go(project_path)
-        + scan_rust(project_path)
-        + scan_java(project_path)
-        + scan_dotnet(project_path)
-        + scan_ruby(project_path)
-        + scan_php(project_path)
-        + scan_dart(project_path)
-        + scan_swift(project_path)
-        + scan_elixir(project_path)
-        + scan_lua(project_path)
-    )
+    deps = scan(project_path)
+    for lang in ECOSYSTEMS:
+        deps += load_ecosystem(lang).scan(project_path)
+    return deps

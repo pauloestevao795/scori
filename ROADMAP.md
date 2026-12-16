@@ -392,66 +392,109 @@ scori has a deliberate scope. The following are explicitly out of scope:
 
 ---
 
-## Future opportunities
+## Next priorities
 
-Gaps and ideas surfaced while working on the ecosystem expansion above —
-not yet scheduled to a version, but worth tracking:
+The 10 highest-value things to tackle next, in priority order. The first
+seven close gaps already surfaced while building v1.1 → v1.5; the last
+three are new ground the project hasn't covered yet.
 
-- **`scori update` and `scori fix` are Python-only.** Both commands call the
-  Python-only `scan()` / `compute()` path directly instead of `scan_all()` /
-  `_compute_all(lang=...)` like `friction` and `monitor` do. This means the
-  two commands with the most real-world leverage — rewriting manifests and
-  opening an automated update PR — silently do nothing for npm, Go, Rust,
-  Java, or any ecosystem added below, even though those ecosystems are
-  fully scored. Extending manifest write-back (`fix.py`'s `_update_line` /
-  `_apply_updates`) to `package.json`, `go.mod`, `Cargo.toml`, and
-  `pom.xml` / Gradle files is the highest-leverage next step, bigger in
-  scope than any single new ecosystem parser.
-- **Gradle version catalogs** (`gradle/libs.versions.toml` with
-  `implementation(libs.guava)`-style references) are not resolved by the
-  Java adapter — only literal `group:artifact:version` string coordinates.
-  Increasingly the default in new Gradle projects since Gradle 7.4.
-- **Maven Central's free search API rate-limits under heavy concurrent
-  load.** Scoring a large real-world project (~200 dependencies) with the
-  default worker pool can trigger `403` responses from
-  `search.maven.org`; `_fetch_java` no longer *caches* a transient failure
-  as a false "not found" for the full TTL, but a rate-limited run will
-  still show `0.0.0` for whichever coordinates it couldn't reach *in that
-  run*. A retry-with-backoff, or capping concurrency specifically for this
-  one host, would close the gap.
-- **The CVE-free "alternatives" suggestion feature is silently dead.**
-  `_fetch_alternatives_online()` (`friction.py`) relies on the PyPI
-  XML-RPC `search` method, which PyPI permanently disabled in 2018 — the
-  call always raises and is caught by a bare `except Exception`, so every
-  CLI/HTML/Markdown "consider these alternatives" section has shown
-  nothing for CVE-flagged Python dependencies since. Needs a replacement
-  search strategy (e.g. PyPI's own search-by-classifier JSON, or a
-  third-party index) or the feature should be removed rather than fail
-  silently.
-- **Ecosystem dispatch in `__main__.py` is duplicated across three call
-  sites** (`_compute_all`, `_cmd_friction`, `_cmd_monitor`) — each of the
-  13 ecosystems needs the same `elif lang == "x": ...` block copy-pasted
-  into all three, so it's easy to add a new ecosystem and forget one spot
-  (silently breaking `--lang x` for just one command). A single
-  `dict[str, tuple[scan_fn, compute_fn, load_transitive_fn]]` registry
-  would collapse this into one table and one dispatch site.
-- **PHP's OSV coverage is partial.** Packagist advisories on OSV lag behind
-  the community-maintained
-  [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).
-  Cross-referencing that feed (it ships a simple YAML-per-advisory format)
-  would close real coverage gaps for `scori friction --lang php`.
-- **Real yanked/deprecated detection is only implemented for Python (PyPI),
-  npm, and (as of this release) Elixir (Hex.pm's `retirements` field).**
-  Java, C#/.NET, Ruby, PHP, Dart, and Swift all hardcode `yanked=False`.
-  Worth re-checking each registry's API for an equivalent signal (e.g.
-  RubyGems does yank versions, but it isn't exposed on the versions-list
-  endpoint scori already calls — a separate lookup would be needed) next
-  time one of those adapters is touched.
+1. **Ship v1.11.0 to PyPI.** `pyproject.toml`/`__init__.py` are already at
+   `1.11.0` and `CHANGELOG.md` documents it, but nothing's released yet —
+   confirm the PyPI Trusted Publisher is configured for this repo (see the
+   comment at the top of `publish.yml`), push a `v1.11.0` tag, and verify
+   `pip install scori` actually resolves to it. Every other item below is
+   moot for real-world users until the Maven/security work already done
+   this session is actually installable.
+2. **Extend `scori update` and `scori fix` beyond Python.** Both commands
+   call the Python-only `scan()` / `compute()` path directly instead of
+   `scan_all()` / `_compute_all(lang=...)` like `friction` and `monitor`
+   do — so the two commands with the most real-world leverage (rewriting
+   manifests, opening an automated update PR) silently do nothing for
+   npm, Go, Rust, Java, or any of the other 10 fully-scored ecosystems.
+   Extending manifest write-back (`fix.py`'s `_update_line` /
+   `_apply_updates`) to `package.json`, `go.mod`, `Cargo.toml`, and
+   `pom.xml` / Gradle files is bigger in scope than any single ecosystem
+   parser, but it's the highest-leverage gap in the project today.
+3. **Resolve Gradle version catalogs** (`gradle/libs.versions.toml` with
+   `implementation(libs.guava)`-style references) — only literal
+   `group:artifact:version` string coordinates are parsed today.
+   Increasingly the default in new Gradle projects since Gradle 7.4, and
+   the Maven side of the Java adapter just got full `dependencyManagement`
+   resolution, so Gradle is now the more conspicuous gap of the two.
+4. **New ecosystem: GitHub Actions** (`uses: owner/repo@ref` pins in
+   `.github/workflows/*.yml`). Supply-chain compromises via a compromised
+   or re-tagged Action (e.g. the 2025 `tj-actions/changed-files` incident)
+   are exactly the kind of risk scori already quantifies for package
+   registries — a friction score for "how stale/risky is this pinned
+   Action" is a natural, differentiated extension with no direct
+   open-source equivalent. Manifest = workflow YAML, registry = GitHub
+   Releases/tags API (already used for Go and Swift), no OSV ecosystem
+   exists for this so CVE fields would stay `(0, 0)` like Lua.
+5. **Supply-chain risk signals beyond CVEs and version jumps.** Integrate
+   [OpenSSF Scorecard](https://securityscorecards.dev)'s public API (no
+   auth required, consistent with scori's no-account guarantee) or simple
+   heuristics — maintainer count, package age, time since last release —
+   to flag abandoned or newly-suspicious packages that have zero CVEs
+   today precisely because nobody's looking. This is the kind of signal
+   that would have caught several real npm/PyPI supply-chain incidents
+   before a CVE ever got filed.
+6. **Maven Central rate-limit resilience.** Scoring a large real-world
+   project (~200 dependencies) with the default worker pool can trigger
+   `403` responses from `search.maven.org`; `_fetch_java` no longer
+   *caches* a transient failure as a false "not found" for the full TTL
+   (fixed this session), but a rate-limited run still shows `0.0.0` for
+   whichever coordinates it couldn't reach *in that run*. A
+   retry-with-backoff, or capping concurrency specifically for this one
+   host, would close the remaining gap.
+7. **Fix or remove the dead PyPI "alternatives" suggestion feature.**
+   `_fetch_alternatives_online()` (`friction.py`) relies on the PyPI
+   XML-RPC `search` method, which PyPI permanently disabled in 2018 — the
+   call always raises and is caught by a bare `except Exception`, so every
+   CLI/HTML/Markdown "consider these alternatives" section has shown
+   nothing for CVE-flagged Python dependencies since. Needs a replacement
+   search strategy (e.g. PyPI's own search-by-classifier JSON, or a
+   third-party index) or the feature should be removed rather than keep
+   failing silently.
+8. ✅ **Done (v1.12.0). Collapse ecosystem dispatch in `__main__.py` into a
+   single registry.** `_compute_all`, `_cmd_friction`, and `_cmd_monitor`
+   each needed the same `elif lang == "x": ...` block copy-pasted for all
+   11 ecosystems — easy to add a new ecosystem and forget one spot
+   (silently breaking `--lang x` for just one command). `_registry.py` now
+   holds a single `ECOSYSTEMS` table plus a cached `load_ecosystem()`
+   lookup; `scanner.scan_all` and all three `__main__` dispatch sites read
+   from it instead of repeating the chain, and a new ecosystem only needs
+   one new entry.
+9. **Close PHP's partial OSV coverage** by cross-referencing the
+   community-maintained
+   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
+   (a simple YAML-per-advisory feed) — Packagist advisories on OSV lag
+   behind it, so `scori friction --lang php` misses real, known CVEs today.
+10. **Backport real yanked/deprecated detection** to Java, C#/.NET, Ruby,
+    PHP, Dart, and Swift — all six hardcode `yanked=False` today, while
+    Python, npm, and Elixir already surface a real signal. RubyGems in
+    particular does yank versions; it just isn't exposed on the
+    versions-list endpoint scori already calls, so it needs a small
+    separate lookup.
+
+## Other ideas (unprioritized)
+
+Smaller or more speculative ideas not in the top 10 above, worth
+revisiting if one of them becomes someone's itch to scratch:
+
+- **Docker base-image tracking** (`FROM image:tag` in a `Dockerfile`) —
+  friction score for base-image staleness via Docker Hub tag timestamps,
+  same shape as the GitHub Actions idea above.
+- **Dependency graph / "blast radius" visualization** — a rendered graph
+  of which direct dependencies a risky transitive package actually flows
+  through, instead of just a count.
+- **License compliance signal** — flag a dependency whose license is
+  incompatible with the project's own (e.g. GPL pulled into a permissive
+  codebase), using the same registry metadata already being fetched.
 
 ## How to contribute
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
-full guide. The **Future opportunities** above and any unchecked item in
+full guide. The **Next priorities** above and any unchecked item in
 the version sections are good starting points.
 
 Issues labelled **`good first issue`** on GitHub are the recommended starting

@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.12.0] - 2026-12-16
+
+### Changed
+
+- **Collapsed ecosystem dispatch into a single registry** (`_registry.py`).
+  `_compute_all`, `_cmd_friction`, `_cmd_monitor`, and `scanner.scan_all`
+  each repeated the same `elif lang == "x": ...` chain for every
+  ecosystem; they now read from one `ECOSYSTEMS` table via a cached
+  `load_ecosystem()` lookup, so adding a new ecosystem only means adding
+  one entry instead of editing four call sites.
+
 ## [1.11.0] - 2026-12-16
 
 ### Added
