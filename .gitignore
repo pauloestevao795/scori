@@ -21,6 +21,7 @@ uv.lock
 .DS_Store
 .idea/
 *.swp
+.vscode/.checkmarx*
 
 # Claude Code local config
 .claude/
