@@ -263,11 +263,22 @@ problem scori was built to quantify.
 - [x] Strip Maven version qualifiers (`-jre`, `.Final`, `-SNAPSHOT`, ...) before
   classifying the version jump, so real-world coordinates (e.g. Guava's
   `30.0-jre`) don't silently fall back to `unknown`/0 points
+- [x] Resolve Maven parent POM / `dependencyManagement` inheritance,
+  including `<scope>import</scope>` BOM imports — a dependency that omits
+  its `<version>` entirely (the standard Spring Boot convention, among
+  others) is resolved by walking the `<parent>` chain and any BOM imports,
+  preferring a POM already present in the scanned project tree and falling
+  back to fetching the real POM from Maven Central otherwise. Validated
+  against a real 6-repo/37-`pom.xml` Spring Boot workspace: unresolved
+  `current_version` dropped from 61% to 4% of all dependencies.
 
-**Known limitation:** Gradle version catalogs (`libs.versions.toml` +
+**Known limitations:** Gradle version catalogs (`libs.versions.toml` +
 `implementation(libs.guava)`-style references) are not resolved — only
 literal `group:artifact:version` string coordinates in `build.gradle(.kts)`
-are parsed. Tracked as a future opportunity below.
+are parsed. Tracked as a future opportunity below. Separately, Maven
+version *ranges* (e.g. `[1.0,2.0)`) resolved through `dependencyManagement`
+are not resolved to a concrete version, consistent with every other
+range-handling limitation in this project.
 
 ### C# / .NET ✅
 
@@ -400,11 +411,6 @@ not yet scheduled to a version, but worth tracking:
   `implementation(libs.guava)`-style references) are not resolved by the
   Java adapter — only literal `group:artifact:version` string coordinates.
   Increasingly the default in new Gradle projects since Gradle 7.4.
-- **Maven parent POM / `dependencyManagement` inheritance** is not
-  resolved — a multi-module Maven project that pins versions in a parent
-  `pom.xml`'s `<dependencyManagement>` will show unresolved
-  (`${property}` → empty) versions in child modules that omit an explicit
-  `<version>`.
 - **PHP's OSV coverage is partial.** Packagist advisories on OSV lag behind
   the community-maintained
   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories).

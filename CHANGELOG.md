@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.11.0] - 2026-12-16
+
+### Added
+
+- **Maven parent POM / `dependencyManagement` resolution**, including
+  `<scope>import</scope>` BOM imports. A dependency that omits its
+  `<version>` entirely — the standard Spring Boot convention, among
+  others — is now resolved by walking the `<parent>` chain and any BOM
+  imports, preferring a POM already present in the scanned project tree
+  (matched by `groupId`/`artifactId` only, ignoring version mismatches
+  that are common across multi-repo checkouts) and falling back to
+  fetching the real POM from Maven Central otherwise. Unreachable/private
+  artifacts are skipped rather than aborting the whole chain. Maven
+  version ranges are still not resolved to a concrete version — same
+  documented limitation as everywhere else in this project. Validated
+  against a real 6-repo/37-`pom.xml` Spring Boot workspace: unresolved
+  `current_version` dropped from 61% to 4% of all dependencies.
+
 ## [1.10.0] - 2026-12-16
 
 ### Added

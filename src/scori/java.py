@@ -13,6 +13,22 @@ Dependency identity is the Maven coordinate "groupId:artifactId" (also the
 OSV/PURL package name for ecosystem="Maven"). Maven Central has no
 changelog/release-notes integration, so breaking-signal detection is not
 available for this ecosystem — breaking_signals is always empty.
+
+Multi-module Maven projects routinely omit a dependency's <version> entirely
+and rely on a parent POM's <dependencyManagement> (directly, or via a
+<scope>import</scope> BOM) to supply it — this is the standard Spring Boot
+convention, among others. `_effective_dependency_management()` resolves this
+by walking the <parent> chain and any BOM imports, preferring a POM already
+present in the scanned project tree (`_build_local_pom_index()`) and falling
+back to fetching the real POM from Maven Central otherwise. Local POMs are
+matched by (groupId, artifactId) only, ignoring version — in a multi-repo
+checkout the version referenced by an import frequently doesn't exactly
+match whatever happens to be checked out locally, and using the local copy
+anyway is a better approximation than a network fetch that would 404 for a
+private/internal artifact. Unreachable or private artifacts (common for
+internal company BOMs) are skipped rather than aborting the whole chain.
+Version ranges (e.g. "[1.0,2.0)") are not resolved to a concrete version —
+same documented limitation as everywhere else in this project.
 """
 
 from __future__ import annotations
@@ -24,6 +40,7 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 import requests
 
@@ -45,6 +62,10 @@ _GRADLE_DEP_RE = re.compile(
 
 _LOCKFILE_LINE_RE = re.compile(r"^([^:#=\s]+):([^:#=\s]+):([^=\s]+)=")
 
+_MAVEN_CENTRAL_BASE = "https://repo1.maven.org/maven2"
+_MAX_POM_DEPTH = 12
+_PROPERTY_RE = re.compile(r"\$\{([^}]+)\}")
+
 
 # ---------------------------------------------------------------------------
 # manifest scanner
@@ -53,15 +74,18 @@ _LOCKFILE_LINE_RE = re.compile(r"^([^:#=\s]+):([^:#=\s]+):([^=\s]+)=")
 
 def scan_java(project_path: str | Path) -> list[Dependency]:
     """Discover dependencies from pom.xml and build.gradle(.kts) files."""
+
     root = Path(project_path)
     deps: list[Dependency] = []
     seen: set[str] = set()
+
+    local_index = _build_local_pom_index(root)
 
     for manifest in sorted(root.rglob("pom.xml")):
         if any(part in _SKIP_DIRS for part in manifest.parts):
             continue
         try:
-            for dep in _from_pom_xml(manifest):
+            for dep in _from_pom_xml(manifest, local_index):
                 key = dep["name"].lower()
                 if key not in seen:
                     seen.add(key)
@@ -88,20 +112,229 @@ def _strip_ns(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _from_pom_xml(path: Path) -> list[Dependency]:
-    """Parse the top-level <dependencies> block of a pom.xml, resolving
-    ${property} version references against <properties>."""
-    root = ET.fromstring(path.read_text(encoding="utf-8"))
+def _resolve_property(value: str, properties: dict[str, str]) -> str:
+    """Resolve a version string that is *entirely* a single ${property}
+    token; partial/concatenated interpolation is not supported (same
+    limitation as every other property reference in this adapter)."""
+    m = re.fullmatch(_PROPERTY_RE, value.strip())
+    return properties.get(m.group(1), "") if m else value
 
+
+def _parse_pom_structure(root: ET.Element) -> dict[str, Any]:
+    """Parse a single pom.xml's own identity, <parent>, <properties>,
+    <dependencyManagement>, and top-level <dependencies> — one file, no
+    recursion into parents or BOM imports."""
+    own: dict[str, str] = {}
+    parent: dict[str, str] | None = None
     properties: dict[str, str] = {}
+    dependency_management: list[dict[str, str]] = []
+    dependencies: list[dict[str, str]] = []
+
     for el in root:
-        if _strip_ns(el.tag) == "properties":
+        tag = _strip_ns(el.tag)
+        if tag in ("groupId", "artifactId", "version"):
+            own[tag] = (el.text or "").strip()
+        elif tag == "parent":
+            parent = {_strip_ns(c.tag): (c.text or "").strip() for c in el}
+        elif tag == "properties":
             for child in el:
                 properties[_strip_ns(child.tag)] = (child.text or "").strip()
+        elif tag == "dependencyManagement":
+            for deps_el in el:
+                if _strip_ns(deps_el.tag) != "dependencies":
+                    continue
+                for dep_el in deps_el:
+                    if _strip_ns(dep_el.tag) != "dependency":
+                        continue
+                    dependency_management.append(
+                        {_strip_ns(c.tag): (c.text or "").strip() for c in dep_el}
+                    )
+        elif tag == "dependencies":
+            for dep_el in el:
+                if _strip_ns(dep_el.tag) != "dependency":
+                    continue
+                dependencies.append(
+                    {_strip_ns(c.tag): (c.text or "").strip() for c in dep_el}
+                )
 
-    def resolve(value: str) -> str:
-        m = re.fullmatch(r"\$\{([^}]+)\}", value.strip())
-        return properties.get(m.group(1), "") if m else value
+    return {
+        "group_id": own.get("groupId") or (parent.get("groupId", "") if parent else ""),
+        "artifact_id": own.get("artifactId", ""),
+        "version": own.get("version") or (parent.get("version", "") if parent else ""),
+        "parent": parent,
+        "properties": properties,
+        "dependency_management": dependency_management,
+        "dependencies": dependencies,
+    }
+
+
+def _build_local_pom_index(root: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    """Parse every pom.xml under root once, indexed by (groupId, artifactId).
+
+    Lets <parent> and BOM <scope>import</scope> references resolve against
+    the project's own checkout without a network call, when the referenced
+    module is part of the same local tree."""
+    index: dict[tuple[str, str], dict[str, Any]] = {}
+    for manifest in sorted(root.rglob("pom.xml")):
+        if any(part in _SKIP_DIRS for part in manifest.parts):
+            continue
+        try:
+            text = manifest.read_text(encoding="utf-8")
+            parsed = _parse_pom_structure(ET.fromstring(text))
+        except (OSError, ET.ParseError):
+            continue
+        key = (parsed["group_id"], parsed["artifact_id"])
+        if key[0] and key[1]:
+            index[key] = parsed
+    return index
+
+
+def _java_pom_cache_key(group: str, artifact: str, version: str) -> str:
+    return f"pom_{group}_{artifact}_{version}"
+
+
+def _fetch_remote_pom(group: str, artifact: str, version: str) -> dict[str, Any] | None:
+    """Fetch + parse a POM from Maven Central, with local cache. Returns
+    None if the artifact can't be resolved (private repo, 404, bad XML)."""
+    cache_key = _java_pom_cache_key(group, artifact, version)
+    cached = _java_cache_read(cache_key)
+    if cached is not None:
+        return cached if cached.get("found") else None
+
+    group_path = "/".join(quote(p, safe="") for p in group.split("."))
+    artifact_q, version_q = quote(artifact, safe=""), quote(version, safe="")
+    url = (
+        f"{_MAVEN_CENTRAL_BASE}/{group_path}/{artifact_q}/{version_q}/"
+        f"{artifact_q}-{version_q}.pom"
+    )
+    parsed: dict[str, Any] | None = None
+    try:
+        r = requests.get(url, headers={"User-Agent": _SCORI_UA}, timeout=10)
+        if r.ok:
+            parsed = _parse_pom_structure(ET.fromstring(r.text))
+    except (requests.RequestException, ET.ParseError):
+        parsed = None
+
+    if parsed is not None:
+        _java_cache_write(cache_key, {"found": True, **parsed})
+        return parsed
+    _java_cache_write(cache_key, {"found": False})
+    return None
+
+
+_pom_resolution_memo: dict[
+    tuple[str, str, str], tuple[dict[tuple[str, str], str], dict[str, str]]
+] = {}
+
+
+def _resolve_pom_identity(
+    group: str,
+    artifact: str,
+    version: str,
+    local_index: dict[tuple[str, str], dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return a parsed POM for (group, artifact, version): a local checkout
+    at (group, artifact) is preferred regardless of exact version (see
+    module docstring), else fetch from Maven Central."""
+    local = local_index.get((group, artifact))
+    if local is not None:
+        return local
+    if not group or not artifact or not version or any(c in version for c in "[](),"):
+        return None
+    return _fetch_remote_pom(group, artifact, version)
+
+
+def _dependency_management_from_pom(
+    pom: dict[str, Any],
+    local_index: dict[tuple[str, str], dict[str, Any]],
+    visited: frozenset[tuple[str, str, str]],
+    depth: int,
+) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
+    """Given an already-parsed POM dict, walk its <parent> chain and merge
+    in its own <dependencyManagement> (including BOM imports)."""
+    dep_mgmt: dict[tuple[str, str], str] = {}
+    properties: dict[str, str] = {}
+
+    parent = pom.get("parent")
+    if parent:
+        parent_dep_mgmt, parent_props = _effective_dependency_management(
+            parent.get("groupId", ""),
+            parent.get("artifactId", ""),
+            parent.get("version", ""),
+            local_index,
+            visited,
+            depth + 1,
+        )
+        dep_mgmt.update(parent_dep_mgmt)
+        properties.update(parent_props)
+
+    properties.update(pom.get("properties") or {})
+    properties["project.version"] = pom.get("version") or ""
+    properties["project.groupId"] = pom.get("group_id") or ""
+    properties["project.artifactId"] = pom.get("artifact_id") or ""
+
+    for entry in pom.get("dependency_management") or []:
+        dep_group = _resolve_property(entry.get("groupId", ""), properties)
+        dep_artifact = entry.get("artifactId", "")
+        dep_version = _resolve_property(entry.get("version", ""), properties)
+        if not dep_group or not dep_artifact:
+            continue
+        if entry.get("scope") == "import" and entry.get("type") == "pom":
+            imported_dep_mgmt, _ = _effective_dependency_management(
+                dep_group, dep_artifact, dep_version,
+                local_index, visited, depth + 1,
+            )
+            dep_mgmt.update(imported_dep_mgmt)
+        elif dep_version:
+            dep_mgmt[(dep_group, dep_artifact)] = dep_version
+
+    return dep_mgmt, properties
+
+
+def _effective_dependency_management(
+    group: str,
+    artifact: str,
+    version: str,
+    local_index: dict[tuple[str, str], dict[str, Any]],
+    visited: frozenset[tuple[str, str, str]] = frozenset(),
+    depth: int = 0,
+) -> tuple[dict[tuple[str, str], str], dict[str, str]]:
+    """Resolve a *reference* to a Maven coordinate (a <parent> or a BOM
+    import) into its effective (dependency_management, properties), walking
+    its own <parent> chain in turn. Unreachable/private artifacts are
+    skipped, not fatal to the rest of the chain."""
+    key = (group, artifact, version)
+    if depth > _MAX_POM_DEPTH or key in visited:
+        return {}, {}
+    if key in _pom_resolution_memo:
+        return _pom_resolution_memo[key]
+
+    pom = _resolve_pom_identity(group, artifact, version, local_index)
+    if pom is None:
+        result: tuple[dict[tuple[str, str], str], dict[str, str]] = ({}, {})
+        _pom_resolution_memo[key] = result
+        return result
+
+    result = _dependency_management_from_pom(pom, local_index, visited | {key}, depth)
+    _pom_resolution_memo[key] = result
+    return result
+
+
+def _from_pom_xml(
+    path: Path, local_index: dict[tuple[str, str], dict[str, Any]] | None = None
+) -> list[Dependency]:
+    """Parse the top-level <dependencies> block of a pom.xml, resolving
+    ${property} version references (including the synthetic
+    project.version/groupId/artifactId self-references) against
+    <properties>, and falling back to the POM's effective
+    <dependencyManagement> — walking its <parent> chain and any
+    <scope>import</scope> BOM imports — for dependencies that omit an
+    explicit <version> entirely."""
+    root = ET.fromstring(path.read_text(encoding="utf-8"))
+    parsed = _parse_pom_structure(root)
+    dep_mgmt, properties = _dependency_management_from_pom(
+        parsed, local_index or {}, frozenset(), 0
+    )
 
     deps: list[Dependency] = []
     for el in root:
@@ -114,9 +347,12 @@ def _from_pom_xml(path: Path) -> list[Dependency]:
             group, artifact = fields.get("groupId", ""), fields.get("artifactId", "")
             if not group or not artifact:
                 continue
+            version = _resolve_property(fields.get("version", ""), properties)
+            if not version:
+                version = dep_mgmt.get((group, artifact), "")
             deps.append(Dependency(
                 name=f"{group}:{artifact}",
-                version_spec=resolve(fields.get("version", "")),
+                version_spec=version,
                 source_file="pom.xml",
             ))
     return deps

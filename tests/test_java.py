@@ -8,10 +8,16 @@ from unittest.mock import patch
 
 from scori.friction import _osv_cache
 from scori.java import (
+    _build_local_pom_index,
+    _dependency_management_from_pom,
+    _effective_dependency_management,
     _from_build_gradle,
     _from_gradle_lockfile,
     _from_pom_xml,
     _numeric_core,
+    _parse_pom_structure,
+    _pom_resolution_memo,
+    _resolve_pom_identity,
     compute_java,
     load_transitive_counts_java,
     scan_java,
@@ -391,3 +397,367 @@ def test_compute_java_prefers_gradle_lockfile(tmp_path: Path) -> None:
         )
         result = compute_java(dep, project_root=tmp_path)
         assert result["current_version"] == "30.0-jre"
+
+
+# ---------------------------------------------------------------------------
+# parent POM / dependencyManagement resolution
+# ---------------------------------------------------------------------------
+
+_PARENT_POM = """<project>
+  <groupId>com.example</groupId>
+  <artifactId>parent-project</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <properties>
+    <httpclient.version>4.5.13</httpclient.version>
+  </properties>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.apache.httpcomponents</groupId>
+        <artifactId>httpclient</artifactId>
+        <version>${httpclient.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>"""
+
+_CHILD_POM = """<project>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>parent-project</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>child-module</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.httpcomponents</groupId>
+      <artifactId>httpclient</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.example</groupId>
+      <artifactId>sibling-module</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+  </dependencies>
+</project>"""
+
+
+def setup_function(_fn: Any) -> None:
+    _pom_resolution_memo.clear()
+
+
+def test_parse_pom_structure_extracts_parent_and_dep_management() -> None:
+    import xml.etree.ElementTree as ET
+
+    parsed = _parse_pom_structure(ET.fromstring(_PARENT_POM))
+    assert parsed["group_id"] == "com.example"
+    assert parsed["artifact_id"] == "parent-project"
+    assert len(parsed["dependency_management"]) == 1
+    assert parsed["dependency_management"][0]["artifactId"] == "httpclient"
+
+
+def test_parse_pom_structure_child_inherits_group_from_parent() -> None:
+    import xml.etree.ElementTree as ET
+
+    parsed = _parse_pom_structure(ET.fromstring(_CHILD_POM))
+    # child has no own <groupId>/<version> — both fall back to <parent>
+    assert parsed["group_id"] == "com.example"
+    assert parsed["version"] == "1.0.0"
+    assert parsed["parent"] is not None
+    assert parsed["parent"]["artifactId"] == "parent-project"
+
+
+def test_build_local_pom_index_keys_by_group_and_artifact(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    sub = tmp_path / "child"
+    sub.mkdir()
+    (sub / "pom.xml").write_text(_CHILD_POM)
+
+    index = _build_local_pom_index(tmp_path)
+    assert ("com.example", "parent-project") in index
+    assert ("com.example", "child-module") in index
+
+
+def test_resolve_pom_identity_prefers_local_over_version_mismatch(
+    tmp_path: Path,
+) -> None:
+    """A local checkout at (group, artifact) is used even if its own version
+    doesn't match the version being asked for — common in multi-repo
+    workspaces where an imported BOM's released version and what's checked
+    out locally diverge."""
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    index = _build_local_pom_index(tmp_path)
+
+    pom = _resolve_pom_identity(
+        "com.example", "parent-project", "999.0.0-DOES-NOT-EXIST", index
+    )
+    assert pom is not None
+    assert pom["version"] == "1.0.0"
+
+
+def test_resolve_pom_identity_falls_back_to_none_when_unresolvable() -> None:
+    assert _resolve_pom_identity("com.nowhere", "ghost", "1.0.0", {}) is None
+
+
+def test_resolve_pom_identity_rejects_version_ranges() -> None:
+    # a literal version range (not wrapped in ${...}) must not trigger a
+    # network fetch attempt against an invalid URL
+    assert _resolve_pom_identity("com.nowhere", "ghost", "[1.0,2.0)", {}) is None
+
+
+def test_effective_dependency_management_resolves_parent_chain_locally(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    sub = tmp_path / "child"
+    sub.mkdir()
+    (sub / "pom.xml").write_text(_CHILD_POM)
+    index = _build_local_pom_index(tmp_path)
+
+    dep_mgmt, _ = _effective_dependency_management(
+        "com.example", "child-module", "1.0.0", index
+    )
+    assert dep_mgmt[("org.apache.httpcomponents", "httpclient")] == "4.5.13"
+
+
+def test_dependency_management_from_pom_resolves_project_version_self_reference(
+    tmp_path: Path,
+) -> None:
+    import xml.etree.ElementTree as ET
+
+    parsed = _parse_pom_structure(ET.fromstring(_CHILD_POM))
+    _, properties = _dependency_management_from_pom(parsed, {}, frozenset(), 0)
+    assert properties["project.version"] == "1.0.0"
+
+
+def test_from_pom_xml_resolves_missing_version_via_parent_dependency_management(
+    tmp_path: Path,
+) -> None:
+    """The real-world case: a dependency with no <version> at all, pinned
+    centrally in a parent POM's <dependencyManagement>."""
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    sub = tmp_path / "child"
+    sub.mkdir()
+    (sub / "pom.xml").write_text(_CHILD_POM)
+
+    index = _build_local_pom_index(tmp_path)
+    deps = _from_pom_xml(sub / "pom.xml", index)
+    httpclient = next(
+        d for d in deps if d["name"] == "org.apache.httpcomponents:httpclient"
+    )
+    assert httpclient["version_spec"] == "4.5.13"
+
+
+def test_from_pom_xml_resolves_project_version_self_reference(tmp_path: Path) -> None:
+    """${project.version} in a sibling-module dependency resolves to this
+    POM's own effective version (inherited from <parent><version> here)."""
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    sub = tmp_path / "child"
+    sub.mkdir()
+    (sub / "pom.xml").write_text(_CHILD_POM)
+
+    index = _build_local_pom_index(tmp_path)
+    deps = _from_pom_xml(sub / "pom.xml", index)
+    sibling = next(d for d in deps if d["name"] == "com.example:sibling-module")
+    assert sibling["version_spec"] == "1.0.0"
+
+
+def test_scan_java_resolves_cross_file_parent_dependency_management(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pom.xml").write_text(_PARENT_POM)
+    sub = tmp_path / "child"
+    sub.mkdir()
+    (sub / "pom.xml").write_text(_CHILD_POM)
+
+    deps = scan_java(tmp_path)
+    httpclient = next(
+        d for d in deps if d["name"] == "org.apache.httpcomponents:httpclient"
+    )
+    assert httpclient["version_spec"] == "4.5.13"
+
+
+def test_effective_dependency_management_handles_bom_import(tmp_path: Path) -> None:
+    bom_pom = """<project>
+      <groupId>com.example</groupId>
+      <artifactId>some-bom</artifactId>
+      <version>2.0.0</version>
+      <packaging>pom</packaging>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>widget</artifactId>
+            <version>9.9.9</version>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+    </project>"""
+    importer_pom = """<project>
+      <groupId>com.example</groupId>
+      <artifactId>importer</artifactId>
+      <version>1.0.0</version>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>some-bom</artifactId>
+            <version>2.0.0</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+    </project>"""
+    (tmp_path / "bom.xml").write_text(bom_pom)
+    (tmp_path / "importer.xml").write_text(importer_pom)
+    import xml.etree.ElementTree as ET
+
+    index = {
+        ("com.example", "some-bom"): _parse_pom_structure(ET.fromstring(bom_pom)),
+        ("com.example", "importer"): _parse_pom_structure(ET.fromstring(importer_pom)),
+    }
+    dep_mgmt, _ = _effective_dependency_management(
+        "com.example", "importer", "1.0.0", index
+    )
+    assert dep_mgmt[("org.example", "widget")] == "9.9.9"
+
+
+@patch("scori.java._fetch_remote_pom", return_value=None)
+def test_effective_dependency_management_unreachable_parent_does_not_crash(
+    mock_fetch: Any,
+) -> None:
+    """A parent/import that can't be resolved locally or remotely (private
+    repo, 404, bad network) must not raise — just contribute nothing."""
+    dep_mgmt, properties = _effective_dependency_management(
+        "com.totally.private", "internal-bom", "1.2.3", {}
+    )
+    assert dep_mgmt == {}
+    assert properties == {}
+    mock_fetch.assert_called_once()
+
+
+def test_effective_dependency_management_cycle_guard_does_not_recurse_forever(
+    tmp_path: Path,
+) -> None:
+    """A parent pointing back to itself must not infinite-loop."""
+    import xml.etree.ElementTree as ET
+
+    cyclic_pom = """<project>
+      <groupId>com.example</groupId>
+      <artifactId>cyclic</artifactId>
+      <version>1.0.0</version>
+      <parent>
+        <groupId>com.example</groupId>
+        <artifactId>cyclic</artifactId>
+        <version>1.0.0</version>
+      </parent>
+    </project>"""
+    index = {("com.example", "cyclic"): _parse_pom_structure(ET.fromstring(cyclic_pom))}
+    dep_mgmt, properties = _effective_dependency_management(
+        "com.example", "cyclic", "1.0.0", index
+    )
+    assert dep_mgmt == {}
+    assert isinstance(properties, dict)
+
+
+@patch("scori.java._fetch_remote_pom")
+def test_effective_dependency_management_fetches_remote_bom_import(
+    mock_fetch: Any, tmp_path: Path
+) -> None:
+    """When a <scope>import</scope> BOM isn't in the local tree, it's
+    fetched from Maven Central (mocked here) instead."""
+    import xml.etree.ElementTree as ET
+
+    importer_pom = """<project>
+      <groupId>com.example</groupId>
+      <artifactId>importer</artifactId>
+      <version>1.0.0</version>
+      <properties>
+        <spring.version>1.4.7.RELEASE</spring.version>
+      </properties>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-dependencies</artifactId>
+            <version>${spring.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+    </project>"""
+    index = {
+        ("com.example", "importer"): _parse_pom_structure(ET.fromstring(importer_pom))
+    }
+    mock_fetch.return_value = {
+        "group_id": "org.springframework.boot",
+        "artifact_id": "spring-boot-dependencies",
+        "version": "1.4.7.RELEASE",
+        "parent": None,
+        "properties": {},
+        "dependency_management": [
+            {
+                "groupId": "org.springframework.boot",
+                "artifactId": "spring-boot-starter-web",
+                "version": "1.4.7.RELEASE",
+            }
+        ],
+        "dependencies": [],
+    }
+
+    dep_mgmt, _ = _effective_dependency_management(
+        "com.example", "importer", "1.0.0", index
+    )
+    assert dep_mgmt[("org.springframework.boot", "spring-boot-starter-web")] == (
+        "1.4.7.RELEASE"
+    )
+    mock_fetch.assert_called_once_with(
+        "org.springframework.boot", "spring-boot-dependencies", "1.4.7.RELEASE"
+    )
+
+
+def _clear_pom_disk_cache(group: str, artifact: str, version: str) -> None:
+    from scori.java import _java_cache_path, _java_pom_cache_key
+
+    _java_cache_path(_java_pom_cache_key(group, artifact, version)).unlink(
+        missing_ok=True
+    )
+
+
+def test_fetch_remote_pom_builds_correct_maven_central_url(
+    mocked_responses: Any,
+) -> None:
+    from scori.java import _fetch_remote_pom
+
+    _clear_pom_disk_cache("com.testonly.scori-sentinel", "widget", "1.0.0")
+    pom_xml = """<project>
+      <groupId>com.testonly.scori-sentinel</groupId>
+      <artifactId>widget</artifactId>
+      <version>1.0.0</version>
+    </project>"""
+    mocked_responses.get(
+        "https://repo1.maven.org/maven2/com/testonly/scori-sentinel/"
+        "widget/1.0.0/widget-1.0.0.pom",
+        body=pom_xml,
+        status=200,
+    )
+    result = _fetch_remote_pom("com.testonly.scori-sentinel", "widget", "1.0.0")
+    assert result is not None
+    assert result["artifact_id"] == "widget"
+
+
+def test_fetch_remote_pom_returns_none_on_404(mocked_responses: Any) -> None:
+    from scori.java import _fetch_remote_pom
+
+    _clear_pom_disk_cache("com.testonly.scori-sentinel", "ghost2", "1.0.0")
+    mocked_responses.get(
+        "https://repo1.maven.org/maven2/com/testonly/scori-sentinel/"
+        "ghost2/1.0.0/ghost2-1.0.0.pom",
+        status=404,
+    )
+    assert (
+        _fetch_remote_pom("com.testonly.scori-sentinel", "ghost2", "1.0.0") is None
+    )

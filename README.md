@@ -204,6 +204,7 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://proxy.golang.org/{module}/@v/{version}.info` | Per-version publish timestamp for Go |
 | `https://crates.io/api/v1/crates/{name}` | Latest version, publish dates, yanked status for Rust |
 | `https://search.maven.org/solrsearch/select` | Latest version and publish timestamp for Java (Maven Central) |
+| `https://repo1.maven.org/maven2/…/{artifact}-{version}.pom` | Parent POM / `dependencyManagement` BOM resolution for Maven dependencies that omit an explicit `<version>` |
 | `https://api.nuget.org/v3-flatcontainer/{id}/index.json` | All published versions for a NuGet package |
 | `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp for NuGet |
 | `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates for a gem |
