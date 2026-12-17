@@ -392,105 +392,124 @@ scori has a deliberate scope. The following are explicitly out of scope:
 
 ---
 
-## Next priorities
+## The v2.x push — closing gaps after v1.5
 
-The 10 highest-value things to tackle next, in priority order. The first
-seven close gaps already surfaced while building v1.1 → v1.5; the last
-three are new ground the project hasn't covered yet.
+v1.5 finished the ecosystem-expansion arc (8 new ecosystems in one push),
+but it left ten loose ends behind: cross-cutting infrastructure every
+ecosystem now needed, a breaking change that had quietly been dead code for
+years, and a few registries nobody had actually checked for a real
+yank/deprecation signal. They weren't tackled in the order first prioritized
+— foundation work went first, then the breaking change, then hardening,
+then new signals, so later items would have less to rework. Here's the
+story in the order it actually happened:
 
-1. ✅ **Done (v2.3.0).** The PyPI Trusted Publisher was already configured
-   for this repo; pushing the `v2.3.0` tag triggered `publish.yml`, which
-   built and published successfully — `pip install scori` now resolves to
-   `2.3.0` (previously stuck at the stale `1.2.4` release, so every
-   Maven/security/registry feature shipped since was unreleased until
-   now).
-2. ✅ **Done (v1.13.0). Extend `scori update` and `scori fix` beyond
-   Python.** Both commands now accept `--lang` like `friction`/`monitor`
-   and read/score every ecosystem via `scan_all()` / `_compute_all()`.
-   Manifest write-back (`--apply`) is wired through a new shared
-   `manifest_edit.py` dispatcher, covering npm, Go, Rust, .NET, Ruby,
-   PHP, and Dart's simple, line-oriented manifest syntax. Java
-   (nested XML without reliable per-dependency line anchoring), Swift,
-   Elixir, and Lua (source-level DSLs) stay read-only for now — `update`
-   and `fix` still show them in the dry-run table, but `--apply` skips
-   writing them with an explicit console warning rather than risk
-   corrupting a manifest it can't safely parse.
-3. ✅ **Done (v2.4.0).** `implementation(libs.guava)`-style version-catalog
-   accessors now resolve — `_load_version_catalog()` parses every
-   `*.versions.toml` under the project (both `[libraries]` entry forms:
-   the `"group:artifact:version"` shorthand and the table form with
-   `module`/`group`+`name` plus a literal `version` or a `version.ref`
-   into `[versions]`), and `_from_build_gradle()` matches each
-   `libs.foo.bar` accessor against it after normalizing Gradle's
-   interchangeable `-`/`_`/`.` alias separators. Literal
-   `group:artifact:version` string coordinates keep working exactly as
-   before.
-4. **New ecosystem: GitHub Actions** (`uses: owner/repo@ref` pins in
-   `.github/workflows/*.yml`). Supply-chain compromises via a compromised
-   or re-tagged Action (e.g. the 2025 `tj-actions/changed-files` incident)
-   are exactly the kind of risk scori already quantifies for package
-   registries — a friction score for "how stale/risky is this pinned
-   Action" is a natural, differentiated extension with no direct
-   open-source equivalent. Manifest = workflow YAML, registry = GitHub
-   Releases/tags API (already used for Go and Swift), no OSV ecosystem
-   exists for this so CVE fields would stay `(0, 0)` like Lua.
-5. **Supply-chain risk signals beyond CVEs and version jumps.** Integrate
-   [OpenSSF Scorecard](https://securityscorecards.dev)'s public API (no
-   auth required, consistent with scori's no-account guarantee) or simple
-   heuristics — maintainer count, package age, time since last release —
-   to flag abandoned or newly-suspicious packages that have zero CVEs
-   today precisely because nobody's looking. This is the kind of signal
-   that would have caught several real npm/PyPI supply-chain incidents
-   before a CVE ever got filed.
-6. ✅ **Done (v2.1.0). Maven Central rate-limit resilience.** Scoring a
-   large real-world project (~200 dependencies) with the default worker
-   pool can trigger `403` responses from `search.maven.org`.
-   `_maven_search` now retries up to 3 times with exponential backoff
-   (0.5s, 1s) on 403/429/5xx responses before giving up — a real 404
-   still fails immediately. Combined with the earlier fix that stops
-   caching transient failures, a rate-limited burst run now mostly
-   self-heals within the same run instead of needing a second pass.
-7. ✅ **Done (v2.0.0 — breaking change). Removed the dead PyPI
-   "alternatives" suggestion feature.**
-   `_fetch_alternatives_online()` (`friction.py`) relied on the
-   PyPI XML-RPC `search` method, which PyPI permanently disabled in
-   2018 — the call always raised and was caught by a bare
-   `except Exception`, so every CLI/HTML/Markdown "consider these
-   alternatives" section had shown nothing for CVE-flagged Python
-   dependencies since. There's no free, no-auth replacement search API
-   (PyPI has none; third-party indexes need an API key, which conflicts
-   with scori's no-account guarantee), so the feature — including the
-   `alternatives` field on `FrictionResult` and every ecosystem's
-   now-pointless `alternatives=[]` — was removed rather than kept failing
-   silently.
-8. ✅ **Done (v1.12.0). Collapse ecosystem dispatch in `__main__.py` into a
-   single registry.** `_compute_all`, `_cmd_friction`, and `_cmd_monitor`
-   each needed the same `elif lang == "x": ...` block copy-pasted for all
-   11 ecosystems — easy to add a new ecosystem and forget one spot
-   (silently breaking `--lang x` for just one command). `_registry.py` now
-   holds a single `ECOSYSTEMS` table plus a cached `load_ecosystem()`
-   lookup; `scanner.scan_all` and all three `__main__` dispatch sites read
-   from it instead of repeating the chain, and a new ecosystem only needs
-   one new entry.
-9. ✅ **Done (v2.3.0).** `compute_php` now cross-references the
-   community-maintained
-   [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
-   (a simple YAML-per-advisory feed) alongside OSV, deduplicating by
-   CVE/GHSA id so nothing is double-counted — Packagist advisories on OSV
-   lagged behind it, so `scori friction --lang php` used to miss real,
-   known CVEs that FriendsOfPHP already had.
-10. ✅ **Done (v2.2.0) for C#/.NET, Ruby, PHP, and Dart — not feasible for
-    Java or Swift.** Each registry that actually exposes a real
-    per-version or per-package removal signal now surfaces it: NuGet's
-    `listed` flag (unlisting is NuGet's yank equivalent), RubyGems'
-    per-version `yanked` field via a small separate v2 lookup (only
-    called when a version is missing from the bulk list — rare in
-    practice), Packagist's package-level `abandoned` flag, and pub.dev's
-    per-version `retracted` field. Maven Central has no public API for
-    artifact removal (published coordinates are immutable), and Swift
-    Package Manager's git-tag-based dependencies have no registry-level
-    deprecation signal either — both still hardcode `yanked=False`
-    because there is nothing real to report, not because it was skipped.
+**v1.12.0 — one dispatch registry instead of four copy-pasted `elif`
+chains.** `_compute_all`, `_cmd_friction`, and `_cmd_monitor` each needed
+the same `elif lang == "x": ...` block repeated for all 11 ecosystems — easy
+to add a new ecosystem and forget one spot, silently breaking `--lang x` for
+just one command. `_registry.py` now holds a single `ECOSYSTEMS` table plus
+a cached `load_ecosystem()` lookup; `scanner.scan_all` and all three
+`__main__` dispatch sites read from it instead of repeating the chain. This
+went first because everything else below touches ecosystem dispatch in some
+way.
+
+**v1.13.0 — `scori update` and `scori fix` stopped being Python-only.** Both
+commands now accept `--lang` like `friction`/`monitor` and read/score every
+ecosystem through that same registry. Manifest write-back (`--apply`) is
+wired through a new shared `manifest_edit.py` dispatcher, covering npm, Go,
+Rust, .NET, Ruby, PHP, and Dart's simple, line-oriented manifest syntax.
+Java (nested XML without reliable per-dependency line anchoring), Swift,
+Elixir, and Lua (source-level DSLs) stay read-only — `update`/`fix` still
+show them in the dry-run table, but `--apply` skips writing them with an
+explicit console warning rather than risk corrupting a manifest it can't
+safely parse.
+
+**v2.0.0 — removed the dead PyPI "alternatives" feature. Breaking change.**
+`_fetch_alternatives_online()` relied on PyPI's XML-RPC `search` method,
+which PyPI permanently disabled in 2018 — the call always raised and was
+silently swallowed by a bare `except Exception`, so every CLI/HTML/Markdown
+"consider these alternatives" section had shown nothing for CVE-flagged
+Python dependencies for years. There's no free, no-auth replacement search
+API (PyPI has none; third-party indexes need a key, which would break
+scori's no-account guarantee), so the feature — including the `alternatives`
+field on `FrictionResult` and every ecosystem's now-pointless
+`alternatives=[]` — was removed rather than kept failing silently. Removing
+a public field is a real breaking change, hence the major version bump.
+
+**v2.1.0 — Maven Central stopped falling over under load.** Scoring a large
+real-world project (~200 dependencies) with the default worker pool could
+trigger `403` responses from `search.maven.org`. `_maven_search` now retries
+up to 3 times with exponential backoff (0.5s, 1s) on 403/429/5xx responses
+before giving up — a genuine 404 still fails immediately. Combined with an
+earlier fix that stops caching transient failures, a rate-limited burst run
+now mostly self-heals within the same run instead of needing a second pass.
+
+**v2.2.0 — real yanked/deprecated detection for four more ecosystems.**
+Python, npm, and Elixir already had a real "this version was pulled"
+signal; the other eight ecosystems all hardcoded `yanked=False`. Checking
+each registry for a real signal rather than inventing one turned up four:
+NuGet's `listed` flag (unlisting is NuGet's yank equivalent), RubyGems'
+per-version `yanked` field via a small separate v2 lookup (only called when
+a version is missing from the bulk list — rare in practice, so no extra
+request for the common case), Packagist's package-level `abandoned` flag,
+and pub.dev's per-version `retracted` field — all four already present or
+cheaply reachable from data scori was fetching anyway. Maven Central has no
+public API for artifact removal (published coordinates are immutable) and
+Swift Package Manager's git-tag-based dependencies have no registry-level
+deprecation signal either — both still hardcode `yanked=False`, now because
+there's nothing real to report rather than because it was never checked.
+
+**v2.3.0 — PHP's vulnerability coverage stopped lagging behind Packagist.**
+`compute_php` now cross-references the community-maintained
+[PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
+(a simple YAML-per-advisory feed) alongside OSV, deduplicating by CVE/GHSA
+id (via a new `_vuln_ids` helper in `friction.py`) so nothing OSV already
+reports gets double-counted. Packagist advisories on OSV lagged behind
+FriendsOfPHP's own feed, so `scori friction --lang php` used to miss real,
+known CVEs that FriendsOfPHP already had.
+
+**Then, finally, shipped to PyPI.** `pyproject.toml`/`__init__.py` had
+climbed all the way to `2.3.0` across the five releases above, but
+`pip install scori` was still stuck resolving to a stale `1.2.4` — none of
+the Maven/security/registry work of the last ten versions had actually
+reached a real-world user yet. The PyPI Trusted Publisher was already
+configured for this repo, so pushing the `v2.3.0` tag was all it took:
+`publish.yml` built and published it immediately.
+
+**v2.4.0 — Gradle version catalogs.** `implementation(libs.guava)`-style
+accessors into `gradle/libs.versions.toml` now resolve to a real coordinate
+and version instead of being silently skipped. `_load_version_catalog()`
+parses every `*.versions.toml` under the project (both `[libraries]` entry
+forms: the `"group:artifact:version"` shorthand and the table form with
+`module`/`group`+`name` plus a literal `version` or a `version.ref` into
+`[versions]`), and `_from_build_gradle()` matches each `libs.foo.bar`
+accessor against it after normalizing Gradle's interchangeable `-`/`_`/`.`
+alias separators. Literal `group:artifact:version` string coordinates keep
+parsing exactly as before — this had become the more conspicuous gap in the
+Java adapter now that the Maven side has full `dependencyManagement`
+resolution.
+
+### Still open
+
+Two of the original ten haven't been picked up yet:
+
+- **New ecosystem: GitHub Actions** (`uses: owner/repo@ref` pins in
+  `.github/workflows/*.yml`). Supply-chain compromises via a compromised or
+  re-tagged Action (e.g. the 2025 `tj-actions/changed-files` incident) are
+  exactly the kind of risk scori already quantifies for package registries —
+  a friction score for "how stale/risky is this pinned Action" is a natural,
+  differentiated extension with no direct open-source equivalent. Manifest =
+  workflow YAML, registry = GitHub Releases/tags API (already used for Go
+  and Swift), no OSV ecosystem exists for this so CVE fields would stay
+  `(0, 0)` like Lua.
+- **Supply-chain risk signals beyond CVEs and version jumps.** Integrate
+  [OpenSSF Scorecard](https://securityscorecards.dev)'s public API (no auth
+  required, consistent with scori's no-account guarantee) or simple
+  heuristics — maintainer count, package age, time since last release — to
+  flag abandoned or newly-suspicious packages that have zero CVEs today
+  precisely because nobody's looking. This is the kind of signal that would
+  have caught several real npm/PyPI supply-chain incidents before a CVE ever
+  got filed.
 
 ## Other ideas (unprioritized)
 
@@ -510,7 +529,7 @@ revisiting if one of them becomes someone's itch to scratch:
 ## How to contribute
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
-full guide. The **Next priorities** above and any unchecked item in
+full guide. The **Still open** items above and any unchecked item in
 the version sections are good starting points.
 
 Issues labelled **`good first issue`** on GitHub are the recommended starting
