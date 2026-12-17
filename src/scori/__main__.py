@@ -3,6 +3,7 @@
 Available commands:
     scori scan --path .
     scori friction --path . [--format json|table|html|markdown|cyclonedx]
+                             [--include-prereleases]
     scori monitor --path . [--watch [--interval N]]
     scori update --path . [--dry-run | --apply [--max-friction LABEL]
                            | --rollback] [--lang X]
@@ -49,6 +50,7 @@ def _compute_all(
     project_root: Path,
     stub_diff: bool = False,
     lang: str = "python",
+    include_prereleases: bool = False,
 ) -> list[FrictionResult]:
     runner: Callable[[Dependency], FrictionResult]
     if lang == "auto":
@@ -62,12 +64,18 @@ def _compute_all(
         def _run_auto(d: Dependency) -> FrictionResult:
             for name, eco in ecosystems.items():
                 if eco.spec.matches_source_file(d["source_file"]):
+                    extra = (
+                        {"include_prereleases": include_prereleases}
+                        if name == "java"
+                        else {}
+                    )
                     return eco.compute(
                         d,
                         transitive_affected=transitives[name].get(
                             d["name"].lower(), 0
                         ),
                         project_root=project_root,
+                        **extra,
                     )
             return compute(
                 d,
@@ -80,12 +88,14 @@ def _compute_all(
     elif lang in ECOSYSTEMS:
         eco = load_ecosystem(lang)
         transitive = eco.load_transitive_counts(project_root)
+        extra = {"include_prereleases": include_prereleases} if lang == "java" else {}
 
         def _run_lang(d: Dependency) -> FrictionResult:
             return eco.compute(
                 d,
                 transitive_affected=transitive.get(d["name"].lower(), 0),
                 project_root=project_root,
+                **extra,
             )
 
         runner = _run_lang
@@ -133,7 +143,7 @@ def _fmt_cves(current: int, latest: int) -> str:
 
 def _format_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — friction scores")
-    table.add_column("Package")
+    table.add_column("Package", overflow="fold")
     table.add_column("Current")
     table.add_column("Latest")
     table.add_column("Jump")
@@ -145,6 +155,7 @@ def _format_table(results: list[FrictionResult]) -> None:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
     for r in results:
         color = color_map.get(r["label"], "white")
@@ -204,7 +215,7 @@ def _format_html(results: list[FrictionResult]) -> str:
         f"<tr><td>{_esc(r['name'])}</td><td>{_esc(r['current_version'])}</td>"
         f"<td>{_esc(r['latest_version'])}</td><td>{_esc(r['version_jump'])}</td>"
         f"<td>{r['score']}</td><td>{_esc(r['label'])}</td>"
-        f"<td>{r['cve_current']} → {r['cve_latest']}</td></tr>"
+        f"<td>{_esc(_fmt_cves_plain(r['cve_current'], r['cve_latest']))}</td></tr>"
         for r in results
     )
     return (
@@ -244,7 +255,13 @@ def _cmd_friction(args: argparse.Namespace) -> int:
         raw_deps = scan(args.path)
     deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
     project_root = Path(args.path)
-    results = _compute_all(deps, project_root, stub_diff=args.stub_diff, lang=lang)
+    results = _compute_all(
+        deps,
+        project_root,
+        stub_diff=args.stub_diff,
+        lang=lang,
+        include_prereleases=getattr(args, "include_prereleases", False),
+    )
 
     save_snapshot(project_root, results)
 
@@ -286,7 +303,7 @@ def _cmd_friction(args: argparse.Namespace) -> int:
 
 def _format_monitor_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — updates available")
-    table.add_column("Package")
+    table.add_column("Package", overflow="fold")
     table.add_column("Installed")
     table.add_column("Latest")
     table.add_column("Jump")
@@ -298,6 +315,7 @@ def _format_monitor_table(results: list[FrictionResult]) -> None:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
     for r in results:
         color = color_map.get(r["label"], "white")
@@ -395,10 +413,12 @@ tr:hover td { background: #1c2128; }
 .dot-medium { background: #d29922; }
 .dot-high { background: #f0883e; }
 .dot-critical { background: #f85149; }
+.dot-unknown { background: #8b949e; }
 .score-low { color: #3fb950; font-weight: 600; }
 .score-medium { color: #d29922; font-weight: 600; }
 .score-high { color: #f0883e; font-weight: 600; }
 .score-critical { color: #f85149; font-weight: 600; }
+.score-unknown { color: #8b949e; font-weight: 600; }
 .cve-fixed { color: #3fb950; }
 .cve-bad { color: #f85149; }
 .cve-none { color: #8b949e; }
@@ -623,11 +643,12 @@ def _cmd_update(args: argparse.Namespace) -> int:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
 
     mode = "dry run" if args.dry_run else "pending"
     table = Table(title=f"scori update — {len(to_update)} update(s) [{mode}]")
-    table.add_column("Package")
+    table.add_column("Package", overflow="fold")
     table.add_column("Current → Latest")
     table.add_column("Score")
     table.add_column("File")
@@ -740,7 +761,7 @@ def _cmd_history(args: argparse.Namespace) -> int:
     ]
 
     table = Table(title="scori — score history")
-    table.add_column("Package", style="bold")
+    table.add_column("Package", style="bold", overflow="fold")
     for label in date_labels:
         table.add_column(label, justify="right")
     table.add_column("Trend", justify="center")
@@ -750,6 +771,7 @@ def _cmd_history(args: argparse.Namespace) -> int:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
 
     def _score_label(score: int) -> str:
@@ -841,11 +863,12 @@ def _cmd_order(args: argparse.Namespace) -> int:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
 
     table = Table(title="scori — suggested update order")
     table.add_column("#", justify="right", style="dim")
-    table.add_column("Package")
+    table.add_column("Package", overflow="fold")
     table.add_column("Score", justify="right")
     table.add_column("Label")
     table.add_column("Reason")
@@ -933,11 +956,12 @@ def _cmd_fix(args: argparse.Namespace) -> int:
         "Medium": "yellow",
         "High": "orange1",
         "Critical": "red",
+        "Unknown": "dim",
     }
     table = Table(
         title="scori fix — proposed PR" + (" [dry run]" if not args.apply else "")
     )
-    table.add_column("Package")
+    table.add_column("Package", overflow="fold")
     table.add_column("Current → Latest")
     table.add_column("Score")
     table.add_column("File")
@@ -1035,6 +1059,16 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Dependency ecosystem — auto detects all supported ecosystems"
             " (default: auto)"
+        ),
+    )
+    p_fric.add_argument(
+        "--include-prereleases",
+        action="store_true",
+        help=(
+            "Java/Maven only: consider milestone/RC/alpha/beta/snapshot"
+            " builds as a possible 'latest' version (default: stable"
+            " releases only, since Maven Central has no registry-level"
+            " 'latest stable' concept)"
         ),
     )
     p_fric.set_defaults(func=_cmd_friction)

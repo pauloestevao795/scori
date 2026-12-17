@@ -4,6 +4,63 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.5.0] - 2026-12-16
+
+### Added
+
+- **Private/internal registry support for Maven and npm.** A coordinate or
+  package that only exists in a company registry — never on Maven Central
+  or the public npm registry — is now resolved there as a fallback,
+  instead of settling for an unresolved "Unknown" result. Maven reads
+  `SCORI_MAVEN_REPO_URL`/`SCORI_MAVEN_TOKEN` env vars, or failing that a
+  `<mirror mirrorOf="*">`/`<mirrorOf="central">` entry in
+  `~/.m2/settings.xml` with credentials from the matching `<server>`
+  entry (the same file Maven/Gradle themselves use); npm reads
+  project-local then user-level `.npmrc`, including scoped-package
+  registry overrides (`@scope:registry=`) and per-registry auth tokens
+  with `${ENV_VAR}` interpolation. Both are queried only once the public
+  registry itself comes back empty, so public-only projects see zero
+  behavior change.
+- **`--include-prereleases` flag for `scori friction`.** Java/Maven's
+  "latest" now excludes milestone/RC/alpha/beta/snapshot qualifiers by
+  default, picking the highest real stable release instead — Maven
+  Central has no registry-level "latest stable" concept, so a project
+  that publishes milestones alongside stable patches in the same release
+  train (confirmed live: Spring Framework's `7.0.0-M6` landed minutes
+  after the real latest stable `6.2.8`) could otherwise have scori
+  recommend updating to a pre-release. Pass `--include-prereleases` to
+  restore the old behavior.
+
+### Fixed
+
+- **A dependency with no resolvable "latest" version (private/internal
+  package, or an unreachable registry) could fabricate a fake "major
+  update" score** instead of honestly reporting that nothing could be
+  assessed — every ecosystem adapter guarded against an unresolved
+  *current* version but not an unresolved *latest* one, so comparing a
+  real installed version against the internal "not found" sentinel
+  always produced a confident-looking jump/score/label. Fixed across all
+  ecosystems with a new `FrictionLabel` value, `"Unknown"`, returned
+  whenever the latest version (or the registry itself) couldn't be
+  resolved, with `score` forced to 0 so it can't skew sorting or CI
+  threshold checks.
+- **Java friction scores could differ between two runs of the same
+  unchanged dependency.** The per-version publish timestamp used for
+  "months outdated" scoring (up to 10 points) was never disk-cached, so
+  a transient Maven Central hiccup on one run — even after the existing
+  retry/backoff — silently fell back to a lower score than a run where
+  the network call happened to succeed. Now disk-cached with no TTL
+  (a published version's timestamp can never change), written only on a
+  successful fetch so a real failure still retries on the next run
+  instead of permanently pinning a wrong value.
+- **The `--format table` "Package" column** truncated long coordinates
+  (e.g. Maven's `groupId:artifactId`) instead of wrapping them, making
+  the table unreadable for real Java/Maven projects.
+- The plain `scori report --format html` output printed the internal
+  "unresolved CVE count" sentinel (`-1`) verbatim instead of a `?`
+  placeholder, the one report format that hadn't already been updated
+  for this.
+
 ## [2.4.0] - 2026-12-16
 
 ### Added

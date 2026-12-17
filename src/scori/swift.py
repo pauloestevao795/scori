@@ -332,7 +332,9 @@ def compute_swift(
     cve_pts = min(15, fixed_weighted * 3)
 
     score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=identity,

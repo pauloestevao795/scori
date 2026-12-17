@@ -29,16 +29,41 @@ private/internal artifact. Unreachable or private artifacts (common for
 internal company BOMs) are skipped rather than aborting the whole chain.
 Version ranges (e.g. "[1.0,2.0)") are not resolved to a concrete version —
 same documented limitation as everywhere else in this project.
+
+Maven Central's search API has no "latest stable" concept — every uploaded
+version is just another doc, sorted by upload recency with no distinction
+for milestone/RC builds. `_fetch_java()` therefore fetches a batch of
+recent versions and filters out milestone/RC/alpha/beta/snapshot
+qualifiers before picking the highest stable one, rather than trusting
+whichever version was uploaded most recently (confirmed live: Spring
+Framework's 7.0.0-M6 milestone was uploaded minutes after the real latest
+stable 6.2.8, which the old single-row, no-filter query would have
+returned as "latest"). `compute_java(..., include_prereleases=True)`
+restores the raw behavior.
+
+A coordinate that only exists in a private/internal registry (Artifactory,
+Nexus, Azure Artifacts, ...) legitimately gets zero hits from Maven
+Central. `_private_maven_repo()` resolves such a registry from
+SCORI_MAVEN_REPO_URL/SCORI_MAVEN_TOKEN env vars, or failing that from a
+"mirror everything" entry in ~/.m2/settings.xml, and `_fetch_java()`/
+`_java_version_timestamp()` fall back to querying it (via the standard
+maven-metadata.xml file every Maven-layout HTTP repo serves) only once
+Central's own answer comes back empty. No env vars and no matching
+settings.xml mirror means zero behavior change from public-only mode.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import tomllib
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -83,6 +108,10 @@ _PROPERTY_RE = re.compile(r"\$\{([^}]+)\}")
 _MAVEN_SEARCH_MAX_ATTEMPTS = 3
 _MAVEN_SEARCH_RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
 _MAVEN_SEARCH_BACKOFF_BASE = 0.5
+
+# Resolved in order: SCORI_MAVEN_REPO_URL/SCORI_MAVEN_TOKEN env vars, then a
+# "mirror everything" entry in ~/.m2/settings.xml — see _private_maven_repo().
+_M2_SETTINGS_PATH = Path.home() / ".m2" / "settings.xml"
 
 _remote_pom_fetch_count = 0
 
@@ -554,12 +583,159 @@ def _java_cache_write(coordinate: str, payload: dict[str, Any]) -> None:
     path.chmod(0o600)
 
 
-def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# private/internal Maven registry (Artifactory, Nexus, Azure Artifacts, ...)
+# ---------------------------------------------------------------------------
+#
+# Real-world Maven projects routinely depend on internal coordinates that
+# only exist in a company registry, never on Maven Central — Central
+# legitimately returns zero hits for those, which _fetch_java correctly
+# reports as an unresolved "0.0.0" latest version (see friction.py's
+# "Unknown" label). That's honest, but unhelpful when a private registry
+# that *does* have the coordinate is one env var or settings.xml entry
+# away. _private_maven_repo() resolves one, and _fetch_java/
+# _java_version_timestamp fall back to querying it only when Central's
+# own answer was empty — public-only setups (no env vars, no
+# ~/.m2/settings.xml) see zero behavior change.
+
+
+@dataclass(frozen=True)
+class _PrivateMavenRepo:
+    url: str
+    auth: tuple[str, str] | None = None
+    token: str | None = None
+
+
+def _strip_xml_namespaces(root: ET.Element) -> None:
+    for elem in root.iter():
+        if "}" in elem.tag:
+            elem.tag = elem.tag.split("}", 1)[1]
+
+
+def _private_maven_repo_from_settings() -> _PrivateMavenRepo | None:
+    """Look for the common corporate pattern of a <mirror> that routes all
+    (or all-of-central) Maven traffic through an internal registry, with
+    credentials for it in the matching <server> entry. Maven settings.xml
+    can encrypt server passwords with a master password (the password text
+    then looks like "{COQLCE6DU6...}") — scori cannot decrypt those, so it
+    skips auth rather than sending the ciphertext itself as a password."""
+    if not _M2_SETTINGS_PATH.exists():
+        return None
+    try:
+        root = DefusedET.fromstring(_M2_SETTINGS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ET.ParseError):
+        return None
+    _strip_xml_namespaces(root)
+
+    mirror_url = ""
+    server_id = ""
+    for mirror in root.findall("./mirrors/mirror"):
+        mirror_of = {p.strip() for p in (mirror.findtext("mirrorOf") or "").split(",")}
+        if "*" in mirror_of or "central" in mirror_of:
+            mirror_url = (mirror.findtext("url") or "").strip()
+            server_id = (mirror.findtext("id") or "").strip()
+            break
+    if not mirror_url:
+        return None
+
+    auth = None
+    if server_id:
+        for server in root.findall("./servers/server"):
+            if (server.findtext("id") or "").strip() != server_id:
+                continue
+            username = (server.findtext("username") or "").strip()
+            password = (server.findtext("password") or "").strip()
+            if username and password and not password.startswith("{"):
+                auth = (username, password)
+            break
+    return _PrivateMavenRepo(url=mirror_url.rstrip("/"), auth=auth)
+
+
+@cache
+def _private_maven_repo() -> _PrivateMavenRepo | None:
+    env_url = os.environ.get("SCORI_MAVEN_REPO_URL", "").strip()
+    if env_url:
+        token = os.environ.get("SCORI_MAVEN_TOKEN", "").strip() or None
+        return _PrivateMavenRepo(url=env_url.rstrip("/"), token=token)
+    return _private_maven_repo_from_settings()
+
+
+def _private_maven_headers(repo: _PrivateMavenRepo) -> dict[str, str]:
+    headers = {"User-Agent": _SCORI_UA}
+    if repo.token:
+        headers["Authorization"] = f"Bearer {repo.token}"
+    return headers
+
+
+def _maven_metadata_versions(
+    repo: _PrivateMavenRepo, group: str, artifact: str
+) -> list[str]:
+    """Fetch the version list for a coordinate from a private repo's
+    maven-metadata.xml — the standard Maven-layout file any Maven-compatible
+    repo (Artifactory, Nexus, Azure Artifacts, a plain static file server)
+    serves the same way, unlike each product's own distinct search API."""
+    group_path = group.replace(".", "/")
+    url = f"{repo.url}/{group_path}/{artifact}/maven-metadata.xml"
+    r = requests.get(
+        url, headers=_private_maven_headers(repo), auth=repo.auth, timeout=10
+    )
+    if r.status_code == 404:
+        return []
+    r.raise_for_status()
+    root = DefusedET.fromstring(r.text)
+    return [
+        (v.text or "").strip()
+        for v in root.findall("./versioning/versions/version")
+        if v.text and v.text.strip()
+    ]
+
+
+def _private_maven_version_timestamp(
+    repo: _PrivateMavenRepo, group: str, artifact: str, version: str
+) -> int:
+    """Best-effort publish timestamp for one coordinate version from a
+    private repo, read off the .pom file's Last-Modified header — the one
+    piece of per-version metadata a plain Maven-layout HTTP repo always
+    serves, with no search/analytics API required."""
+    group_path = group.replace(".", "/")
+    url = f"{repo.url}/{group_path}/{artifact}/{version}/{artifact}-{version}.pom"
+    try:
+        r = requests.head(
+            url, headers=_private_maven_headers(repo), auth=repo.auth, timeout=10
+        )
+    except requests.RequestException:
+        return 0
+    if r.status_code != 200:
+        return 0
+    last_modified = r.headers.get("Last-Modified")
+    if not last_modified:
+        return 0
+    try:
+        dt = parsedate_to_datetime(last_modified)
+    except (TypeError, ValueError):
+        return 0
+    return int(dt.timestamp() * 1000)
+
+
+def _maven_search_docs(
+    group: str, artifact: str, version: str = "", rows: int = 1
+) -> list[dict[str, Any]]:
     """Query search.maven.org, retrying with backoff on rate-limit/5xx responses.
 
     A single scan can fire dozens of these concurrently; Maven Central answers
     a burst with transient 403/429s rather than a real "not found" — retrying
     a couple of times avoids poisoning the cache with a false 0.0.0 result.
+
+    No `sort` is requested, so results come back in Maven Central's own
+    default order (`score desc, timestamp desc, ...`) — for an exact g/a
+    match every doc ties on score, so this is effectively "most recently
+    published first," milestone/RC builds included. Callers that want the
+    latest *stable* release must fetch more than one row and filter
+    (`_fetch_java` below) rather than trust row 0 — a project that
+    publishes milestones and stable patches in the same release train
+    (e.g. Spring Framework's 7.0.0-M6 landing minutes after 6.2.8) can
+    easily have a newer-by-timestamp milestone outrank the real latest
+    stable version.
     """
     q = f'g:"{group}" AND a:"{artifact}"'
     if version:
@@ -570,7 +746,7 @@ def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any
         try:
             r = requests.get(
                 "https://search.maven.org/solrsearch/select",
-                params={"q": q, "core": "gav", "rows": "1", "wt": "json"},
+                params={"q": q, "core": "gav", "rows": str(rows), "wt": "json"},
                 headers={"User-Agent": _SCORI_UA},
                 timeout=10,
             )
@@ -584,41 +760,119 @@ def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any
             time.sleep(_MAVEN_SEARCH_BACKOFF_BASE * (2**attempt))
             continue
         r.raise_for_status()
-        docs: list[dict[str, Any]] = r.json().get("response", {}).get("docs") or []
-        return docs[0] if docs else {}
+        return cast(
+            list[dict[str, Any]], r.json().get("response", {}).get("docs") or []
+        )
     if last_error is not None:
         raise last_error
     raise AssertionError("unreachable: loop always returns or raises")
 
 
-def _fetch_java(group: str, artifact: str) -> dict[str, Any]:
+def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any]:
+    """Return the single best-matching doc (Maven Central's own default
+    ranking) for a coordinate, optionally pinned to a specific version."""
+    docs = _maven_search_docs(group, artifact, version, rows=1)
+    return docs[0] if docs else {}
+
+
+# Maven has no registry-level "latest stable" concept the way npm's
+# dist-tags or PyPI's own API do — every uploaded version, milestone and
+# release candidate included, is just another doc. Confirmed live against
+# Spring Framework and several other real projects that interleave
+# milestone/RC builds with stable patch releases in the same train.
+_MAVEN_PRERELEASE_RE = re.compile(
+    r"[.\-_](m|rc|cr|alpha|beta|snapshot|pr)[.\-_]?\d*$", re.IGNORECASE
+)
+_MAVEN_SEARCH_WINDOW = 50
+
+
+def _is_maven_prerelease(version: str) -> bool:
+    return bool(_MAVEN_PRERELEASE_RE.search(version))
+
+
+def _numeric_core_tuple(version: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for p in _numeric_core(version).split("."):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            break
+    return tuple(parts)
+
+
+def _select_latest_doc(
+    docs: list[dict[str, Any]], include_prereleases: bool
+) -> dict[str, Any]:
+    """Pick the best "latest" doc from a batch of candidates (Maven's own
+    default order: most recently published first). By default, excludes
+    milestone/RC/alpha/beta/snapshot qualifiers and picks the highest
+    stable version by its numeric core instead of just the most recent
+    upload — falls back to the full candidate pool (most-recent-first) if
+    every candidate within the fetched window happens to be a
+    pre-release (e.g. a project with no stable release yet).
+    """
+    if not docs:
+        return {}
+    if include_prereleases:
+        return docs[0]
+    stable = [d for d in docs if not _is_maven_prerelease(str(d.get("v") or ""))]
+    if not stable:
+        return docs[0]
+    return max(stable, key=lambda d: _numeric_core_tuple(str(d.get("v") or "")))
+
+
+def _fetch_java(
+    group: str, artifact: str, include_prereleases: bool = False
+) -> dict[str, Any]:
     """Fetch latest-version metadata for a Maven coordinate, with local cache.
 
     A transient failure (network error, or an HTTP error such as the 403s
     Maven Central's search API returns under heavy concurrent load) is not
     cached — only a genuine, successfully-fetched result is. Otherwise a
     single rate-limited burst run would poison the 1-hour cache with a false
-    "latest_version: 0.0.0" for every coordinate it couldn't reach."""
+    "latest_version: 0.0.0" for every coordinate it couldn't reach.
+
+    When Central genuinely has zero hits (a private/internal coordinate)
+    and a private registry is configured (see _private_maven_repo), that
+    registry is queried as a fallback before giving up."""
     coordinate = f"{group}:{artifact}"
-    cached = _java_cache_read(coordinate)
+    cache_key = coordinate if not include_prereleases else f"{coordinate}:pre"
+    cached = _java_cache_read(cache_key)
     if cached is not None:
         return cached
 
     try:
-        doc = _maven_search(group, artifact)
+        docs = _maven_search_docs(group, artifact, rows=_MAVEN_SEARCH_WINDOW)
     except (requests.RequestException, ValueError, KeyError):
         return {
             "coordinate": coordinate,
             "latest_version": "0.0.0",
             "latest_timestamp": 0,
         }
+    doc = _select_latest_doc(docs, include_prereleases)
+
+    if not doc:
+        repo = _private_maven_repo()
+        if repo is not None:
+            try:
+                versions = _maven_metadata_versions(repo, group, artifact)
+            except (requests.RequestException, ET.ParseError):
+                return {
+                    "coordinate": coordinate,
+                    "latest_version": "0.0.0",
+                    "latest_timestamp": 0,
+                }
+            if versions:
+                doc = _select_latest_doc(
+                    [{"v": v} for v in versions], include_prereleases
+                )
 
     payload: dict[str, Any] = {
         "coordinate": coordinate,
         "latest_version": str(doc.get("v") or "0.0.0"),
         "latest_timestamp": int(doc.get("timestamp") or 0),
     }
-    _java_cache_write(coordinate, payload)
+    _java_cache_write(cache_key, payload)
     return payload
 
 
@@ -632,18 +886,55 @@ def _numeric_core(version: str) -> str:
 _java_version_time_cache: dict[tuple[str, str], int] = {}
 
 
+def _java_version_ts_cache_path(group: str, artifact: str, version: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", f"{group}:{artifact}:{version}")
+    return CACHE_DIR / f"java_ts_{safe}.json"
+
+
 def _java_version_timestamp(group: str, artifact: str, version: str) -> int:
-    """Return epoch-ms publish timestamp for a specific coordinate version, or 0."""
+    """Return epoch-ms publish timestamp for a specific coordinate version, or 0.
+
+    Disk-cached with no TTL (unlike every other cache in this project) —
+    once a specific (group, artifact, version) triple's publish timestamp
+    is known, it can never change, so there's no reason to ever re-fetch
+    it. A lookup that fails (rate limit, transient network error under a
+    large project's concurrent worker pool) is deliberately NOT cached, so
+    the next run retries instead of a transient failure permanently and
+    silently pinning "months outdated" to 0 for a package that's really
+    months or years old. Without this cache, two consecutive runs over an
+    unchanged project could report two different friction scores for the
+    same dependency depending on whether this specific network call
+    happened to succeed each time — a real bug found scoring a large
+    real-world Maven monorepo.
+    """
     key = (f"{group}:{artifact}".lower(), version)
     if key in _java_version_time_cache:
         return _java_version_time_cache[key]
+
+    cache_path = _java_version_ts_cache_path(group, artifact, version)
+    if cache_path.exists():
+        try:
+            cached_ts = int(json.loads(cache_path.read_text(encoding="utf-8"))["ts"])
+            _java_version_time_cache[key] = cached_ts
+            return cached_ts
+        except (json.JSONDecodeError, KeyError, ValueError, OSError):
+            pass
+
     ts = 0
     try:
         doc = _maven_search(group, artifact, version)
         ts = int(doc.get("timestamp") or 0)
     except (requests.RequestException, ValueError, KeyError):
-        pass
+        ts = 0
+    if not ts:
+        repo = _private_maven_repo()
+        if repo is not None:
+            ts = _private_maven_version_timestamp(repo, group, artifact, version)
     _java_version_time_cache[key] = ts
+    if ts:
+        cache_path.write_text(json.dumps({"ts": ts}), encoding="utf-8")
+        cache_path.chmod(0o600)
     return ts
 
 
@@ -664,15 +955,25 @@ def compute_java(
     dep: Dependency,
     transitive_affected: int = 0,
     project_root: Path | None = None,
+    include_prereleases: bool = False,
 ) -> FrictionResult:
-    """Compute FrictionResult for a Maven (groupId:artifactId) dependency."""
+    """Compute FrictionResult for a Maven (groupId:artifactId) dependency.
+
+    By default, "latest" excludes milestone/RC/alpha/beta/snapshot
+    qualifiers in favor of the highest real stable release — Maven has no
+    registry-level "latest stable" concept, so without this a project that
+    publishes milestones alongside stable patches (Spring Framework is a
+    real example) could have scori recommend updating to a pre-release.
+    Pass `include_prereleases=True` to restore the raw "most recently
+    uploaded, pre-release or not" behavior.
+    """
     group, _, artifact = dep["name"].partition(":")
-    data = _fetch_java(group, artifact)
+    data = _fetch_java(group, artifact, include_prereleases=include_prereleases)
     latest = data.get("latest_version") or "0.0.0"
     current = _resolve_version_java(group, artifact, dep["version_spec"], project_root)
 
     jump: VersionJump
-    if current == "0.0.0":
+    if current == "0.0.0" or latest == "0.0.0":
         jump, jump_pts = "unknown", 0
     else:
         jump, jump_pts = _version_jump(_numeric_core(current), _numeric_core(latest))
@@ -697,7 +998,9 @@ def compute_java(
     cve_pts = min(15, fixed_weighted * 3)
 
     score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=dep["name"],

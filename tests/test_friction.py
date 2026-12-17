@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import responses as rsps
 
@@ -16,6 +18,7 @@ from scori.friction import (
     _venv_version,
     _version_jump,
     _vuln_cwe_ids,
+    compute,
 )
 
 
@@ -44,6 +47,63 @@ def test_label_buckets() -> None:
     assert _label(40)[0] == "Medium"
     assert _label(60)[0] == "High"
     assert _label(90)[0] == "Critical"
+
+
+def test_label_unresolved_latest_is_unknown_regardless_of_score() -> None:
+    """When the latest version couldn't be resolved from the registry, the
+    label must say so explicitly rather than mapping whatever partial
+    score to a normal bucket — a score of 90 with latest_resolved=False
+    does NOT mean "Critical", it means "no real assessment was possible"."""
+    label, recommendation = _label(90, latest_resolved=False)
+    assert label == "Unknown"
+    assert "registry" in recommendation.lower()
+    assert _label(0, latest_resolved=False)[0] == "Unknown"
+
+
+@patch("scori.friction._gather")
+def test_compute_registry_unavailable_label_is_unknown(
+    mock_gather: Any, tmp_path: Path
+) -> None:
+    mock_gather.return_value = {
+        "pypi": {},
+        "releases": [],
+        "changelog": "",
+        "_unavailable": True,
+    }
+    dep = Dependency(
+        name="some-private-pkg", version_spec="==1.2.3", source_file="requirements.txt"
+    )
+    result = compute(dep, project_root=tmp_path)
+    assert result["label"] == "Unknown"
+    assert result["score"] == 0
+    assert result["version_jump"] == "unknown"
+
+
+@patch("scori.friction._gather")
+def test_compute_unresolved_latest_does_not_fabricate_major_jump(
+    mock_gather: Any, tmp_path: Path
+) -> None:
+    """Regression: a package whose registry lookup succeeds but returns no
+    usable version (latest falls back to the "0.0.0" sentinel) must not be
+    scored as if a real major-version jump was found just because a real
+    current_version compares "greater" than "0.0.0"."""
+    _osv_cache.clear()
+    _osv_cache[("some-pkg", "1.2.3", "PyPI")] = (0, 0, [])
+    _osv_cache[("some-pkg", "0.0.0", "PyPI")] = (0, 0, [])
+    mock_gather.return_value = {
+        "pypi": {"info": {"version": ""}},
+        "releases": [],
+        "changelog": "",
+    }
+    dep = Dependency(
+        name="some-pkg", version_spec="==1.2.3", source_file="requirements.txt"
+    )
+    result = compute(dep, project_root=tmp_path)
+    assert result["current_version"] == "1.2.3"
+    assert result["latest_version"] == "0.0.0"
+    assert result["version_jump"] == "unknown"
+    assert result["score"] == 0
+    assert result["label"] == "Unknown"
 
 
 def test_current_version_from_spec() -> None:

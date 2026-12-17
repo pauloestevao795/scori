@@ -483,7 +483,19 @@ def _is_yanked(pypi: dict[str, Any], current: str) -> bool:
     return any(bool(r.get("yanked")) for r in rels)
 
 
-def _label(score: int) -> tuple[FrictionLabel, str]:
+def _label(score: int, latest_resolved: bool = True) -> tuple[FrictionLabel, str]:
+    """Map a computed score to a label, unless the latest version couldn't
+    be resolved from the registry at all (e.g. a private/internal package
+    not in the public index) — in that case the score is not a real
+    assessment of update risk, just an artifact of missing data, so it's
+    always reported as "Unknown" regardless of its numeric value."""
+    if not latest_resolved:
+        return (
+            "Unknown",
+            "Could not resolve the latest version from the public registry "
+            "— possibly a private/internal package, or the registry is "
+            "unreachable right now",
+        )
     if score <= 25:
         return "Low", "Safe to update"
     if score <= 50:
@@ -538,7 +550,7 @@ def compute(
             current_version=current,
             latest_version=current,
             score=0,
-            label="Low",
+            label="Unknown",
             version_jump="unknown",
             breaking_signals=[],
             transitive_affected=transitive_affected,
@@ -557,11 +569,13 @@ def compute(
     latest = (pypi.get("info") or {}).get("version") or "0.0.0"
     current = _current_version_from_spec(dep["version_spec"], dep["name"], project_root)
 
-    # Skip version-jump scoring when installed version is unknown — comparing
-    # "0.0.0" against any real version always produces a major jump and inflates
-    # the score even though the project may already be on a recent release.
+    # Skip version-jump scoring when either side is unknown — comparing
+    # "0.0.0" against any real version always produces a major jump and
+    # inflates the score, whether it's the installed version that's
+    # unresolved or the registry lookup for "latest" that failed (e.g. a
+    # private/internal package not in the public index).
     jump: VersionJump
-    if current == "0.0.0":
+    if current == "0.0.0" or latest == "0.0.0":
         jump, jump_pts = "unknown", 0
     else:
         jump, jump_pts = _version_jump(current, latest)
@@ -596,7 +610,9 @@ def compute(
     score = min(
         100, jump_pts + signal_pts + transitive_pts + months_pts + yanked_pts + cve_pts
     )
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=dep["name"],

@@ -7,13 +7,21 @@ Thin adapter over the shared friction algorithm:
 
 The scoring components are identical to the Python adapter (version jump,
 breaking signals, transitive deps, CVEs via OSV, months outdated, deprecated).
+
+A scoped package (e.g. "@acme/internal-lib") only published to a private
+registry is resolved via .npmrc (project-local, then ~/.npmrc — the same
+two files `npm install` itself reads), including per-scope registry
+overrides and per-registry auth tokens. See _npm_registry_for(). No
+.npmrc configuring a non-default registry means zero behavior change.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -222,15 +230,100 @@ def _npm_cache_write(package: str, payload: dict[str, Any]) -> None:
     path.chmod(0o600)
 
 
-def _fetch_npm(package: str) -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# private/internal npm registry (.npmrc)
+# ---------------------------------------------------------------------------
+#
+# A scoped package like "@acme/internal-lib" routinely only exists in a
+# company's own npm registry (Artifactory, Verdaccio, GitHub Packages,
+# ...), never on the public registry.npmjs.org — which legitimately 404s
+# for it. _npm_registry_for() reads the same two .npmrc files `npm
+# install` itself reads (project-local, then user-level) to find the
+# registry (and its auth token) npm would actually use for that package,
+# so _fetch_npm queries the right place instead of settling for "not
+# found" on the public registry.
+
+
+@dataclass(frozen=True)
+class _NpmRegistry:
+    url: str
+    token: str | None = None
+
+
+_NPMRC_USER_PATH = Path.home() / ".npmrc"
+
+_NPMRC_ENV_VAR_RE = re.compile(r"\$\{(\w+)\}")
+
+
+def _expand_npmrc_env(value: str) -> str:
+    return _NPMRC_ENV_VAR_RE.sub(lambda m: os.environ.get(m.group(1), ""), value)
+
+
+def _parse_npmrc(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    settings: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        settings[key.strip()] = _expand_npmrc_env(value.strip())
+    return settings
+
+
+def _npm_registry_for(package: str, project_root: Path | None) -> _NpmRegistry | None:
+    """Resolve the registry + auth token npm itself would use for `package`,
+    merging user-level ~/.npmrc with project-local .npmrc (which takes
+    precedence, exactly like npm itself). Supports scoped-package registry
+    overrides (`@scope:registry=`) and per-registry auth tokens
+    (`//host/path/:_authToken=`), including ${ENV_VAR} interpolation — how
+    most setups keep real tokens out of a committed .npmrc."""
+    merged: dict[str, str] = {}
+    paths = [_NPMRC_USER_PATH]
+    if project_root is not None:
+        paths.append(Path(project_root) / ".npmrc")
+    for p in paths:
+        merged.update(_parse_npmrc(p))
+    if not merged:
+        return None
+
+    scope = package.split("/")[0] if package.startswith("@") else None
+    registry = (merged.get(f"{scope}:registry") if scope else None) or merged.get(
+        "registry"
+    )
+    if not registry:
+        return None
+    registry = registry.rstrip("/")
+
+    token = None
+    host_path = re.sub(r"^https?:", "", registry)
+    for key, value in merged.items():
+        if key.startswith(host_path) and key.endswith(":_authToken"):
+            token = value or None
+            break
+    return _NpmRegistry(url=registry, token=token)
+
+
+def _fetch_npm(package: str, project_root: Path | None = None) -> dict[str, Any]:
     """Fetch npm registry metadata + GitHub releases, with local cache."""
     cached = _npm_cache_read(package)
     if cached is not None:
         return cached
 
-    url = f"https://registry.npmjs.org/{package}"
+    registry = _npm_registry_for(package, project_root)
+    base_url = registry.url if registry is not None else "https://registry.npmjs.org"
+    headers = {}
+    if registry is not None and registry.token:
+        headers["Authorization"] = f"Bearer {registry.token}"
+
+    url = f"{base_url}/{package}"
     try:
-        r = requests.get(url, timeout=10)
+        r = requests.get(url, headers=headers, timeout=10)
         r.raise_for_status()
         data = cast(dict[str, Any], r.json())
     except (requests.RequestException, ValueError):
@@ -311,7 +404,7 @@ def compute_npm(
     project_root: Path | None = None,
 ) -> FrictionResult:
     """Compute FrictionResult for an npm dependency."""
-    data = _fetch_npm(dep["name"])
+    data = _fetch_npm(dep["name"], project_root=project_root)
 
     if data.get("_unavailable"):
         current = _resolve_version_npm(dep["name"], dep["version_spec"], project_root)
@@ -320,7 +413,7 @@ def compute_npm(
             current_version=current,
             latest_version=current,
             score=0,
-            label="Low",
+            label="Unknown",
             version_jump="unknown",
             breaking_signals=[],
             transitive_affected=transitive_affected,
@@ -341,7 +434,7 @@ def compute_npm(
     current = _resolve_version_npm(dep["name"], dep["version_spec"], project_root)
 
     jump: VersionJump
-    if current == "0.0.0":
+    if current == "0.0.0" or latest == "0.0.0":
         jump, jump_pts = "unknown", 0
     else:
         jump, jump_pts = _version_jump(current, latest)
@@ -368,7 +461,9 @@ def compute_npm(
         100,
         jump_pts + signal_pts + transitive_pts + months_pts + deprecated_pts + cve_pts,
     )
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=dep["name"],

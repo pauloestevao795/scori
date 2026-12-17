@@ -313,7 +313,9 @@ def compute_lua(
     cve_current = -1 if current == "0.0.0" else 0
 
     score = min(100, jump_pts + transitive_pts)
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=dep["name"],

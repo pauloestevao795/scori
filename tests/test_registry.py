@@ -146,3 +146,34 @@ def test_compute_all_explicit_lang_uses_matching_ecosystem(
 
     assert results == [sentinel]
     mock_java.assert_called_once()
+
+
+@patch("scori.java.compute_java")
+def test_compute_all_explicit_java_forwards_include_prereleases(
+    mock_java: Any, tmp_path: Path
+) -> None:
+    from scori.__main__ import _compute_all
+
+    mock_java.return_value = {"name": "junit:junit", "score": 4}
+
+    deps = [_dep("junit:junit", "pom.xml")]
+    _compute_all(deps, tmp_path, lang="java", include_prereleases=True)
+
+    assert mock_java.call_args.kwargs["include_prereleases"] is True
+
+
+@patch("scori.java.compute_java")
+def test_compute_all_auto_forwards_include_prereleases_to_java_only(
+    mock_java: Any, tmp_path: Path
+) -> None:
+    """--include-prereleases is a Java/Maven-only concept, so under --lang
+    auto it must reach compute_java but not be passed to other ecosystems
+    (which don't accept the kwarg and would raise TypeError)."""
+    from scori.__main__ import _compute_all
+
+    mock_java.return_value = {"name": "junit:junit", "score": 4}
+
+    deps = [_dep("junit:junit", "pom.xml")]
+    _compute_all(deps, tmp_path, lang="auto", include_prereleases=True)
+
+    assert mock_java.call_args.kwargs["include_prereleases"] is True

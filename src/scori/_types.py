@@ -2,7 +2,7 @@
 
 from typing import Literal, TypedDict
 
-FrictionLabel = Literal["Low", "Medium", "High", "Critical"]
+FrictionLabel = Literal["Low", "Medium", "High", "Critical", "Unknown"]
 VersionJump = Literal["patch", "minor", "major", "unknown"]
 
 

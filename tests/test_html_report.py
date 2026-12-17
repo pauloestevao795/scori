@@ -44,6 +44,16 @@ def test_format_html_escapes_malicious_version() -> None:
     assert _XSS_PAYLOAD not in out
 
 
+def test_format_html_unresolved_cve_shows_placeholder_not_sentinel() -> None:
+    """cve_current=-1 is an internal "version unresolved" sentinel — the
+    HTML report must render it as "?" like every other output format,
+    never as a literal "-1" that looks like a real (negative!) CVE count."""
+    results = [_result(cve_current=-1, cve_latest=0)]
+    out = _format_html(results)
+    assert "-1" not in out
+    assert "?" in out
+
+
 def test_build_rich_html_escapes_malicious_name() -> None:
     results = [_result(name=_XSS_PAYLOAD)]
     out = _build_rich_html(results, path=".")

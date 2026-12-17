@@ -489,6 +489,50 @@ parsing exactly as before — this had become the more conspicuous gap in the
 Java adapter now that the Maven side has full `dependencyManagement`
 resolution.
 
+**v2.5.0 — real-world Maven usage turned up six issues `v2.3.0` missed.**
+Running scori against six real production Java/Maven repos (one with an
+npm frontend) surfaced problems no synthetic test had hit:
+
+- Every ecosystem's score/label computation checked an unresolved
+  *current* version but not an unresolved *latest* one — a private
+  coordinate that doesn't exist on the public registry fabricated a fake
+  "major update, score 50" instead of honestly reporting that nothing
+  could be assessed. Fixed with a new `"Unknown"` `FrictionLabel`, forced
+  to `score=0`, across all ecosystems.
+- That same gap explained an apparent nondeterminism bug (`--format
+  table` vs `--format json` giving different scores for one unchanged
+  dependency) only in the sense that it ruled it out — the real cause
+  was Java's per-version publish timestamp never being disk-cached, so a
+  transient Maven Central hiccup silently produced a lower score on one
+  run than a run where the network call happened to succeed. Now cached
+  to disk with no TTL, written only on success.
+- Maven coordinates resolved "latest" to a pre-release 35 times across
+  the six repos (Spring's `7.0.0-M6` landing minutes after the real
+  latest stable `6.2.8` was the clearest case) — Maven Central has no
+  registry-level "latest stable" concept, every uploaded version is just
+  another doc. `_fetch_java` now excludes milestone/RC/alpha/beta/
+  snapshot qualifiers by default; `--include-prereleases` restores the
+  old behavior.
+- All six repos depend on internal coordinates/packages that only exist
+  in each company's own Artifactory/Azure Artifacts registry — the
+  single biggest real-world gap reported. Maven now falls back to
+  `SCORI_MAVEN_REPO_URL`/`~/.m2/settings.xml`, and npm to `.npmrc`, once
+  the public registry itself comes back empty.
+- The `--format table` "Package" column truncated long Maven coordinates
+  instead of wrapping them — unreadable for real `groupId:artifactId`
+  names.
+- One report format (`scori report --format html`, the plain one, not
+  the Rich-HTML one) printed the internal unresolved-CVE sentinel (`-1`)
+  verbatim instead of the `?` placeholder every other format already
+  used.
+
+A sixth reported case — `org.bouncycastle:bcprov-jdk16` resolving
+"latest" to `1.46` despite Bouncy Castle having much newer releases —
+turned out not to be a bug: that exact artifact ID genuinely stopped
+receiving new versions in 2011 when the project renamed its newer
+artifacts (`bcprov-jdk15on`, `bcprov-jdk18on`, ...), which is a
+cross-artifact rename outside scori's detection scope, not stale data.
+
 ### Still open
 
 Two of the original ten haven't been picked up yet:

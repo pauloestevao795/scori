@@ -320,7 +320,7 @@ def compute_ruby(
     current = _resolve_version_ruby(dep["name"], dep["version_spec"], project_root)
 
     jump: VersionJump
-    if current == "0.0.0":
+    if current == "0.0.0" or latest == "0.0.0":
         jump, jump_pts = "unknown", 0
     else:
         jump, jump_pts = _version_jump(current, latest)
@@ -353,7 +353,9 @@ def compute_ruby(
     yanked_pts = 5 if yanked else 0
 
     score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
-    label, recommendation = _label(score)
+    if latest == "0.0.0":
+        score = 0
+    label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
 
     return FrictionResult(
         name=dep["name"],

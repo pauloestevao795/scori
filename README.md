@@ -211,6 +211,8 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
+A coordinate/package that only exists in a private registry is not resolvable from the public sources above — see [Private registries](#private-registries) for how to point scori at an internal Maven or npm registry instead.
+
 ### Version resolution
 
 **Python**: pinned spec → local venv (`.venv/`, `venv/`, `env/`) → conda (`conda list --json`) → pyenv (`.python-version`) → fallback `0.0.0`.
@@ -410,6 +412,15 @@ threshold = 60            # explicit threshold overrides profile default
 [ignore]
 packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all ecosystems)
 ```
+
+### Private registries
+
+A dependency that only exists in a private/internal registry (not on Maven Central or the public npm registry) is used as-is — `latest_version` resolves honestly to unresolved (`label: "Unknown"`) rather than fabricating a fake "major update" score, *unless* scori can find your private registry:
+
+- **Maven**: set `SCORI_MAVEN_REPO_URL` (and optionally `SCORI_MAVEN_TOKEN` for bearer-token auth), or let scori read a `<mirror mirrorOf="*">`/`<mirrorOf="central">` entry from `~/.m2/settings.xml` — the same file Maven/Gradle themselves use — with credentials from the matching `<server>` entry. Queried only when Maven Central itself returns no hits for a coordinate, so public dependencies are unaffected.
+- **npm**: scori reads `.npmrc` the same way `npm install` does — project-local `.npmrc` first, then `~/.npmrc` — including scoped-package registry overrides (`@scope:registry=`) and per-registry auth tokens (`//host/path/:_authToken=`, with `${ENV_VAR}` interpolation).
+
+By default, Java/Maven's "latest" excludes milestone/RC/alpha/beta/snapshot qualifiers in favor of the highest real stable release (Maven Central has no registry-level "latest stable" concept, unlike npm/PyPI). Pass `--include-prereleases` to `scori friction` to consider those too.
 
 ---
 

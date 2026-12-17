@@ -2,16 +2,25 @@
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
+
+import pytest
+import responses as rsps
 
 from scori._types import Dependency
 from scori.friction import _osv_cache
 from scori.npm import (
+    _expand_npmrc_env,
+    _fetch_npm,
     _from_package_lock,
     _from_pnpm_lock,
     _from_yarn_lock,
     _npm_is_deprecated,
     _npm_months_outdated,
+    _npm_registry_for,
+    _NpmRegistry,
+    _parse_npmrc,
     _resolve_version_npm,
     compute_npm,
     load_transitive_counts_npm,
@@ -285,6 +294,39 @@ def test_compute_npm_basic(mock_fetch: object, tmp_path: Path) -> None:
 
 
 @patch("scori.npm._fetch_npm")
+def test_compute_npm_private_package_unresolved_latest(
+    mock_fetch: object, tmp_path: Path
+) -> None:
+    """A private npm registry package with no public dist-tags.latest
+    resolves latest_version to "0.0.0" — regression for the same bug as
+    Maven: this must not be scored as a fabricated major-jump update just
+    because a real current_version compares "greater" than "0.0.0"."""
+    _osv_cache.clear()
+    _osv_cache[("@acme/internal-lib", "2.4.0", "npm")] = (0, 0, [])
+    _osv_cache[("@acme/internal-lib", "0.0.0", "npm")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "npm": {"name": "@acme/internal-lib", "dist-tags": {}, "time": {}},
+        "releases": [],
+        "changelog": "",
+    }
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/@acme/internal-lib": {"version": "2.4.0"}},
+    }))
+    dep = Dependency(
+        name="@acme/internal-lib", version_spec="^2.4.0", source_file="package.json"
+    )
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["current_version"] == "2.4.0"
+    assert result["latest_version"] == "0.0.0"
+    assert result["version_jump"] == "unknown"
+    assert result["score"] == 0
+    assert result["label"] == "Unknown"
+
+
+@patch("scori.npm._fetch_npm")
 def test_compute_npm_deprecated_adds_score(mock_fetch: object, tmp_path: Path) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
@@ -351,3 +393,162 @@ def test_compute_npm_transitive_affects_score(
     result_low = compute_npm(dep, transitive_affected=0, project_root=tmp_path)
     result_high = compute_npm(dep, transitive_affected=5, project_root=tmp_path)
     assert result_high["score"] > result_low["score"]
+
+
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_registry_unavailable_label_is_unknown(
+    mock_fetch: object, tmp_path: Path
+) -> None:
+    """Regression: a registry that's entirely unreachable (network error,
+    non-JSON response, ...) must report label="Unknown", not "Low" — "Low"
+    implies a real assessment was made and friction is minimal, when in
+    fact nothing could be checked at all."""
+    mock_fetch.return_value = {  # type: ignore[attr-defined]
+        "npm": {},
+        "releases": [],
+        "changelog": "",
+        "_unavailable": True,
+    }
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["score"] == 0
+    assert result["label"] == "Unknown"
+    assert result["version_jump"] == "unknown"
+
+
+# ---------------------------------------------------------------------------
+# .npmrc / private registry resolution
+# ---------------------------------------------------------------------------
+
+
+def test_parse_npmrc_skips_comments_and_blank_lines(tmp_path: Path) -> None:
+    npmrc = tmp_path / ".npmrc"
+    npmrc.write_text(
+        "\n".join([
+            "# a comment",
+            "; also a comment",
+            "",
+            "registry=https://npm.example.com/",
+            "@acme:registry=https://npm.example.com/",
+        ])
+    )
+    settings = _parse_npmrc(npmrc)
+    assert settings == {
+        "registry": "https://npm.example.com/",
+        "@acme:registry": "https://npm.example.com/",
+    }
+
+
+def test_parse_npmrc_missing_file_returns_empty(tmp_path: Path) -> None:
+    assert _parse_npmrc(tmp_path / "missing.npmrc") == {}
+
+
+def test_expand_npmrc_env_interpolates_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NPM_TOKEN", "sekret")
+    assert _expand_npmrc_env("${NPM_TOKEN}") == "sekret"
+
+
+def test_expand_npmrc_env_missing_variable_becomes_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DOES_NOT_EXIST", raising=False)
+    assert _expand_npmrc_env("${DOES_NOT_EXIST}") == ""
+
+
+def test_npm_registry_for_scoped_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scori.npm as npm_module
+
+    monkeypatch.setattr(npm_module, "_NPMRC_USER_PATH", tmp_path / "missing-home-npmrc")
+    npmrc = tmp_path / ".npmrc"
+    npmrc.write_text(
+        "\n".join([
+            "@acme:registry=https://npm.internal.example/",
+            "//npm.internal.example/:_authToken=${NPM_TOKEN}",
+        ])
+    )
+    monkeypatch.setenv("NPM_TOKEN", "tok123")
+
+    registry = _npm_registry_for("@acme/internal-lib", tmp_path)
+
+    assert registry == _NpmRegistry(url="https://npm.internal.example", token="tok123")
+
+
+def test_npm_registry_for_falls_back_to_unscoped_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scori.npm as npm_module
+
+    monkeypatch.setattr(npm_module, "_NPMRC_USER_PATH", tmp_path / "missing-home-npmrc")
+    npmrc = tmp_path / ".npmrc"
+    npmrc.write_text("registry=https://npm.internal.example/\n")
+
+    registry = _npm_registry_for("some-public-looking-pkg", tmp_path)
+
+    assert registry == _NpmRegistry(url="https://npm.internal.example", token=None)
+
+
+def test_npm_registry_for_project_overrides_user_level(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scori.npm as npm_module
+
+    user_npmrc = tmp_path / "home.npmrc"
+    user_npmrc.write_text("registry=https://npm.user-level.example/\n")
+    monkeypatch.setattr(npm_module, "_NPMRC_USER_PATH", user_npmrc)
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / ".npmrc").write_text(
+        "registry=https://npm.project-level.example/\n"
+    )
+
+    registry = _npm_registry_for("some-pkg", project_dir)
+
+    assert registry is not None
+    assert registry.url == "https://npm.project-level.example"
+
+
+def test_npm_registry_for_no_npmrc_returns_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scori.npm as npm_module
+
+    monkeypatch.setattr(npm_module, "_NPMRC_USER_PATH", tmp_path / "missing-home-npmrc")
+    assert _npm_registry_for("some-pkg", tmp_path / "no-npmrc-here") is None
+
+
+@patch("scori.npm._npm_registry_for")
+def test_fetch_npm_uses_resolved_private_registry(mock_registry: Any) -> None:
+    from scori.npm import _npm_cache_path
+
+    mock_registry.return_value = _NpmRegistry(
+        url="https://npm.internal.example", token="tok123"
+    )
+    cache_path = _npm_cache_path("@acme/internal-lib")
+    cache_path.unlink(missing_ok=True)
+
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://npm.internal.example/@acme/internal-lib",
+                json={
+                    "name": "@acme/internal-lib",
+                    "dist-tags": {"latest": "2.5.0"},
+                    "time": {},
+                },
+                status=200,
+            )
+            result = _fetch_npm("@acme/internal-lib")
+            sent = rsp.calls[0].request
+
+        assert sent.headers["Authorization"] == "Bearer tok123"
+        assert result["npm"]["dist-tags"]["latest"] == "2.5.0"
+    finally:
+        cache_path.unlink(missing_ok=True)
