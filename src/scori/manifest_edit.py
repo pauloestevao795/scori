@@ -4,9 +4,10 @@ Each ecosystem pins a dependency version with different syntax, so every
 writer below matches one manifest's line format and returns the rewritten
 line, or None if the line doesn't declare `package`. `line_updater_for`
 dispatches on the manifest's filename; ecosystems with no entry here (Java,
-Swift, Elixir, Lua — nested XML or source-level DSLs too risky to rewrite
-with a line regex) are read-only: `scori update`/`fix` still show them in
-dry run, but `--apply` skips writing them.
+Swift, Elixir, Lua, GitHub Actions — nested XML, source-level DSLs, or (for
+GitHub Actions) a `uses:` ref embedded in an arbitrarily-named workflow
+file, too risky to rewrite with a line regex) are read-only: `scori
+update`/`fix` still show them in dry run, but `--apply` skips writing them.
 """
 
 from __future__ import annotations

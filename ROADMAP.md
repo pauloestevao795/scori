@@ -533,19 +533,35 @@ receiving new versions in 2011 when the project renamed its newer
 artifacts (`bcprov-jdk15on`, `bcprov-jdk18on`, ...), which is a
 cross-artifact rename outside scori's detection scope, not stale data.
 
+**v2.6.0 — new ecosystem: GitHub Actions.** `uses: owner/repo@ref` pins in
+`.github/workflows/*.yml`/`*.yaml` now get a friction score the same way a
+package registry dependency does — a compromised or re-tagged Action (the
+2025 `tj-actions/changed-files` supply-chain incident is exactly this
+threat model) is a real, differentiated risk no other open-source tool
+scores. Registry data comes from the GitHub Releases API, already used for
+Go and Swift. OSV does have a "GitHub Actions" ecosystem covering real
+incidents like the one above, but confirmed live that its advisory ranges
+have no registered version comparator — OSV's own server-side version
+filter silently returns nothing for any version argument. `ghactions.py`
+fetches every advisory unfiltered instead and determines applicability to
+the actual pinned ref client-side, against each advisory's `fixed` event.
+A SHA pin (the security-recommended form, since tags/branches are mutable
+and re-taggable — how the tj-actions incident worked) has no semver to
+jump-classify, so `version_jump` is `"unknown"` for it, but
+`months_outdated` is still computed via the pinned commit's own date via
+one extra GitHub API call, so a stale-but-correctly-SHA-pinned action
+isn't scored as friction-free. Read-only in `scori update`/`fix --apply`,
+like Java/Swift/Elixir/Lua. Registering an ecosystem identified by its
+directory rather than an exact filename also needed a new
+`EcosystemSpec.source_contains` substring-match field in `_registry.py` —
+a generic `.yml`/`.yaml` suffix registration would have collided with
+Dart's exact-match `pubspec.yaml` under `--lang auto`, since whichever
+ecosystem iterates first would incorrectly claim the other's dependency.
+
 ### Still open
 
-Two of the original ten haven't been picked up yet:
+One of the original ten hasn't been picked up yet:
 
-- **New ecosystem: GitHub Actions** (`uses: owner/repo@ref` pins in
-  `.github/workflows/*.yml`). Supply-chain compromises via a compromised or
-  re-tagged Action (e.g. the 2025 `tj-actions/changed-files` incident) are
-  exactly the kind of risk scori already quantifies for package registries —
-  a friction score for "how stale/risky is this pinned Action" is a natural,
-  differentiated extension with no direct open-source equivalent. Manifest =
-  workflow YAML, registry = GitHub Releases/tags API (already used for Go
-  and Swift), no OSV ecosystem exists for this so CVE fields would stay
-  `(0, 0)` like Lua.
 - **Supply-chain risk signals beyond CVEs and version jumps.** Integrate
   [OpenSSF Scorecard](https://securityscorecards.dev)'s public API (no auth
   required, consistent with scori's no-account guarantee) or simple

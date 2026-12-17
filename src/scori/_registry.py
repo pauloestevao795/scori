@@ -40,11 +40,21 @@ class EcosystemSpec:
     suffix: str
     source_files: tuple[str, ...] = ()
     source_suffixes: tuple[str, ...] = ()
+    # Substring match, for manifests with arbitrary filenames identified by
+    # their directory instead (e.g. any *.yml/*.yaml under
+    # .github/workflows/) — a generic suffix registration for ".yml"/".yaml"
+    # would collide with another ecosystem's exact-match entry that happens
+    # to share the same extension (Dart's "pubspec.yaml"), since whichever
+    # ecosystem is iterated first under --lang auto would incorrectly claim
+    # the other's dependency.
+    source_contains: tuple[str, ...] = ()
 
     def matches_source_file(self, source_file: str) -> bool:
         if source_file in self.source_files:
             return True
-        return any(source_file.endswith(suf) for suf in self.source_suffixes)
+        if any(source_file.endswith(suf) for suf in self.source_suffixes):
+            return True
+        return any(sub in source_file for sub in self.source_contains)
 
 
 ECOSYSTEMS: dict[str, EcosystemSpec] = {
@@ -68,6 +78,9 @@ ECOSYSTEMS: dict[str, EcosystemSpec] = {
     "swift": EcosystemSpec("swift", "swift", source_files=("Package.swift",)),
     "elixir": EcosystemSpec("elixir", "elixir", source_files=("mix.exs",)),
     "lua": EcosystemSpec("lua", "lua", source_suffixes=(".rockspec",)),
+    "github-actions": EcosystemSpec(
+        "ghactions", "ghactions", source_contains=(".github/workflows/",)
+    ),
 }
 
 

@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.6.0] - 2026-12-16
+
+### Added
+
+- **New ecosystem: GitHub Actions.** `uses: owner/repo@ref` pins in
+  `.github/workflows/*.yml`/`*.yaml` now get a friction score, the same
+  way a package registry dependency does — a compromised or re-tagged
+  Action (the 2025 `tj-actions/changed-files` supply-chain incident is
+  exactly this threat model) is a real, differentiated risk no other
+  open-source tool scores. Registry data comes from the GitHub Releases
+  API (already used for Go and Swift); OSV does have a "GitHub Actions"
+  ecosystem covering real incidents like the one above, but its advisory
+  ranges have no registered version comparator, so OSV's own server-side
+  version filter silently returns nothing for any version — scori
+  fetches every advisory unfiltered and determines applicability
+  client-side against each advisory's `fixed` event instead. A SHA pin
+  (the security-recommended form, since tags/branches are mutable) has
+  no semver to jump-classify, so `version_jump` is `"unknown"` for it,
+  but `months_outdated` is still computed via the pinned commit's own
+  date, so a stale SHA-pinned action isn't scored as friction-free.
+  Read-only in `scori update`/`fix --apply`, like Java/Swift/Elixir/Lua.
+  Registering a new ecosystem with a filename-less manifest (any
+  `*.yml`/`*.yaml` under a specific directory) also needed a new
+  `EcosystemSpec.source_contains` substring-match field in `_registry.py`
+  — a generic `.yml`/`.yaml` suffix registration would have collided
+  with Dart's exact-match `pubspec.yaml` under `--lang auto`.
+
 ## [2.5.0] - 2026-12-16
 
 ### Added

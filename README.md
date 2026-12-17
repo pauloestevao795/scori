@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, **Elixir**, and **Lua** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, **Elixir**, **Lua**, and **GitHub Actions** projects — including monorepos with any combination.
 
 ## Install
 
@@ -55,6 +55,7 @@ scori friction --path . --lang dart
 scori friction --path . --lang swift
 scori friction --path . --lang elixir
 scori friction --path . --lang lua
+scori friction --path . --lang github-actions
 ```
 
 ### Monitor, update, and fix
@@ -110,6 +111,7 @@ scori scan --path .
 | **Swift** | `Package.swift` | `Package.resolved` |
 | **Elixir** | `mix.exs` | `mix.lock` |
 | **Lua** | `*.rockspec` | — |
+| **GitHub Actions** | `.github/workflows/*.yml`/`*.yaml` (`uses:` pins) | — |
 
 ### Polyglot monorepos
 
@@ -207,7 +209,10 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
 | `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements for a Hex.pm package |
 | `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates) |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + more — no Lua/LuaRocks coverage) |
+| `https://api.github.com/repos/{owner}/{repo}/commits/{ref}` | Resolves a SHA/branch-pinned GitHub Action ref to its commit date |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks coverage) |
+
+OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version comparator, so OSV's own server-side version filter silently returns nothing for any version. scori fetches every advisory for an action unfiltered and determines applicability to the actual pinned ref client-side instead, against each advisory's `fixed` event.
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 

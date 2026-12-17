@@ -21,7 +21,7 @@ def setup_function(_fn: Any) -> None:
 
 _EXPECTED_LANGS = {
     "npm", "go", "rust", "java", "dotnet", "ruby", "php",
-    "dart", "swift", "elixir", "lua",
+    "dart", "swift", "elixir", "lua", "github-actions",
 }
 
 
@@ -84,6 +84,22 @@ def test_matches_source_file_rejects_unrelated_file() -> None:
     assert not ECOSYSTEMS["java"].matches_source_file("package.json")
     assert not ECOSYSTEMS["dotnet"].matches_source_file("requirements.txt")
     assert not ECOSYSTEMS["lua"].matches_source_file("pom.xml")
+
+
+@pytest.mark.parametrize(
+    "source_file",
+    [".github/workflows/ci.yml", ".github/workflows/release.yaml"],
+)
+def test_matches_source_file_contains_github_actions(source_file: str) -> None:
+    assert ECOSYSTEMS["github-actions"].matches_source_file(source_file)
+
+
+def test_matches_source_file_contains_does_not_collide_with_dart() -> None:
+    """A generic ".yml"/".yaml" suffix registration for github-actions
+    would have collided with Dart's exact-match "pubspec.yaml" — the
+    substring match on the workflows directory avoids that."""
+    assert not ECOSYSTEMS["github-actions"].matches_source_file("pubspec.yaml")
+    assert ECOSYSTEMS["dart"].matches_source_file("pubspec.yaml")
 
 
 def _dep(name: str, source_file: str) -> Dependency:

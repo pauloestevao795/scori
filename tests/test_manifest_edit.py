@@ -165,7 +165,14 @@ def test_is_writable_true(source_file: str) -> None:
 
 @pytest.mark.parametrize(
     "source_file",
-    ["pom.xml", "build.gradle", "Package.swift", "mix.exs", "foo.rockspec"],
+    [
+        "pom.xml",
+        "build.gradle",
+        "Package.swift",
+        "mix.exs",
+        "foo.rockspec",
+        ".github/workflows/ci.yml",
+    ],
 )
 def test_is_writable_false(source_file: str) -> None:
     assert is_writable(source_file) is False
