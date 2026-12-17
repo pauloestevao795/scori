@@ -754,11 +754,18 @@ def test_npm_install_script_risk_fetch_failure_is_none_not_cached() -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.npm._fetch_days_since_last_commit")
+@patch("scori.npm._fetch_active_maintainers")
 @patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_scorecard_score")
 @patch("scori.npm._fetch_npm")
 def test_compute_npm_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any, mock_install_risk: Any, tmp_path: Path
+    mock_fetch: Any,
+    mock_scorecard: Any,
+    mock_install_risk: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
@@ -769,6 +776,8 @@ def test_compute_npm_includes_scorecard_score(
     }
     mock_scorecard.return_value = 6.1
     mock_install_risk.return_value = (None, [])
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -779,6 +788,40 @@ def test_compute_npm_includes_scorecard_score(
 
     assert result["scorecard_score"] == 6.1
     mock_scorecard.assert_called_once_with("expressjs", "express")
+
+
+@patch("scori.npm._fetch_days_since_last_commit")
+@patch("scori.npm._fetch_active_maintainers")
+@patch("scori.npm._npm_install_script_risk")
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_includes_maintainer_signals(
+    mock_fetch: Any,
+    mock_install_risk: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_NPM_RETURN,
+        "owner_repo": ("expressjs", "express"),
+    }
+    mock_install_risk.return_value = (None, [])
+    mock_maintainers.return_value = 3
+    mock_last_commit.return_value = 45
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/express": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] == 3
+    assert result["days_since_last_commit"] == 45
+    mock_maintainers.assert_called_once_with("expressjs", "express")
 
 
 @patch("scori.npm._npm_install_script_risk")

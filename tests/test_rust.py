@@ -464,10 +464,16 @@ def test_compute_rust_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.rust._fetch_days_since_last_commit")
+@patch("scori.rust._fetch_active_maintainers")
 @patch("scori.rust._fetch_scorecard_score")
 @patch("scori.rust._fetch_rust")
 def test_compute_rust_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any,
+    mock_scorecard: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
@@ -477,6 +483,8 @@ def test_compute_rust_includes_scorecard_score(
         "owner_repo": ("serde-rs", "serde"),
     }
     mock_scorecard.return_value = 8.9
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
     dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
@@ -502,3 +510,47 @@ def test_compute_rust_scorecard_none_without_owner_repo(
 
     assert result["scorecard_score"] is None
     mock_scorecard.assert_not_called()
+
+
+@patch("scori.rust._fetch_days_since_last_commit")
+@patch("scori.rust._fetch_active_maintainers")
+@patch("scori.rust._fetch_rust")
+def test_compute_rust_includes_maintainer_signals(
+    mock_fetch: Any, mock_maintainers: Any, mock_last_commit: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_RUST_RETURN,
+        "owner_repo": ("serde-rs", "serde"),
+    }
+    mock_maintainers.return_value = 7
+    mock_last_commit.return_value = 2
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] == 7
+    assert result["days_since_last_commit"] == 2
+    mock_maintainers.assert_called_once_with("serde-rs", "serde")
+
+
+@patch("scori.rust._fetch_active_maintainers")
+@patch("scori.rust._fetch_rust")
+def test_compute_rust_maintainer_signals_none_without_owner_repo(
+    mock_fetch: Any, mock_maintainers: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_RUST_RETURN
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] is None
+    assert result["days_since_last_commit"] is None
+    mock_maintainers.assert_not_called()

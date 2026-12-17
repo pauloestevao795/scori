@@ -4,6 +4,36 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.13.0] - 2026-12-17
+
+### Added
+
+- **Maintainer "bus factor" signal.** Every `FrictionResult` now carries
+  `active_maintainers` (contributors with a commit in the last 90 days)
+  and `days_since_last_commit` (age of the default branch's newest
+  commit), both `int | None`. Distinct from `scorecard_score` (v2.7.0):
+  Scorecard measures project hygiene, not whether anyone is still
+  actively maintaining the project. Neither field is folded into the
+  0-100 friction score, and no derived risk label/boolean is computed —
+  scori shows the two raw facts and leaves interpretation to the user.
+  - Reuses the exact owner/repo GitHub resolution `scorecard_score`
+    already has, so the same six ecosystems get real data: Python, npm,
+    Go, Rust, Swift, and GitHub Actions. The other seven (Java, .NET,
+    Ruby, PHP, Dart, Elixir, Lua) report both fields as `null`.
+  - Data comes from GitHub's own REST API: `/stats/contributors` for the
+    active-maintainer count, `/commits?per_page=1` for the last-commit
+    date — both no-auth-required and `GITHUB_TOKEN`-aware like every
+    other GitHub call in this project.
+  - GitHub computes `/stats/contributors` asynchronously and returns
+    `202 Accepted` with an empty body on a repo's first-ever request —
+    treated as "not yet available" and deliberately not cached, unlike a
+    real `404`/`200` result, so a later run can get a real answer once
+    GitHub finishes computing it.
+  - New "Maintainers" column in table/markdown/HTML/rich-HTML output
+    (e.g. `2 active · 14d ago`), plus `scori:active-maintainers` /
+    `scori:days-since-last-commit` custom properties in CycloneDX SBOM
+    output.
+
 ## [2.12.0] - 2026-12-17
 
 ### Added

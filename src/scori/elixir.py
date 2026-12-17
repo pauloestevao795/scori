@@ -365,4 +365,6 @@ def compute_elixir(
         install_script_signals=[],
         typosquat_risk=None,
         typosquat_similar_to=None,
+        active_maintainers=None,
+        days_since_last_commit=None,
     )

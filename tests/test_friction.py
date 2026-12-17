@@ -1,3 +1,5 @@
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -9,12 +11,16 @@ from scori.friction import (
     _CWE_TO_OWASP,
     _current_version_from_spec,
     _cvss_weight,
+    _fetch_active_maintainers,
+    _fetch_days_since_last_commit,
     _fetch_github_license,
     _fetch_osv,
     _fetch_osv_count,
     _fetch_scorecard_score,
     _github_license_cache_path,
     _label,
+    _lastcommit_cache_path,
+    _maintainers_cache_path,
     _osv_cache,
     _osv_raw_cache,
     _pypi_install_script_risk,
@@ -112,10 +118,16 @@ def test_compute_unresolved_latest_does_not_fabricate_major_jump(
     assert result["label"] == "Unknown"
 
 
+@patch("scori.friction._fetch_days_since_last_commit")
+@patch("scori.friction._fetch_active_maintainers")
 @patch("scori.friction._fetch_scorecard_score")
 @patch("scori.friction._gather")
 def test_compute_includes_scorecard_score(
-    mock_gather: Any, mock_scorecard: Any, tmp_path: Path
+    mock_gather: Any,
+    mock_scorecard: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("requests", "2.28.0", "PyPI")] = (0, 0, [])
@@ -127,18 +139,30 @@ def test_compute_includes_scorecard_score(
         "owner_repo": ("psf", "requests"),
     }
     mock_scorecard.return_value = 7.5
+    mock_maintainers.return_value = 5
+    mock_last_commit.return_value = 3
     dep = Dependency(
         name="requests", version_spec="==2.28.0", source_file="requirements.txt"
     )
     result = compute(dep, project_root=tmp_path)
     assert result["scorecard_score"] == 7.5
     mock_scorecard.assert_called_once_with("psf", "requests")
+    assert result["active_maintainers"] == 5
+    assert result["days_since_last_commit"] == 3
+    mock_maintainers.assert_called_once_with("psf", "requests")
+    mock_last_commit.assert_called_once_with("psf", "requests")
 
 
+@patch("scori.friction._fetch_days_since_last_commit")
+@patch("scori.friction._fetch_active_maintainers")
 @patch("scori.friction._fetch_scorecard_score")
 @patch("scori.friction._gather")
 def test_compute_scorecard_none_without_owner_repo(
-    mock_gather: Any, mock_scorecard: Any, tmp_path: Path
+    mock_gather: Any,
+    mock_scorecard: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("some-pkg", "1.0.0", "PyPI")] = (0, 0, [])
@@ -154,6 +178,10 @@ def test_compute_scorecard_none_without_owner_repo(
     result = compute(dep, project_root=tmp_path)
     assert result["scorecard_score"] is None
     mock_scorecard.assert_not_called()
+    assert result["active_maintainers"] is None
+    assert result["days_since_last_commit"] is None
+    mock_maintainers.assert_not_called()
+    mock_last_commit.assert_not_called()
 
 
 @patch("scori.friction._fetch_github_license")
@@ -421,6 +449,148 @@ def test_fetch_scorecard_score_uses_disk_cache() -> None:
     cache_path.write_text('{"score": 4.2}', encoding="utf-8")
     try:
         assert _fetch_scorecard_score("scori-test", "sentinel-cached") == 4.2
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Maintainer "bus factor" signal
+# ---------------------------------------------------------------------------
+
+
+def _weeks_ago(n: int) -> int:
+    return int(time.time()) - n * 7 * 86400
+
+
+@rsps.activate
+def test_fetch_active_maintainers_counts_recent_contributors() -> None:
+    cache_path = _maintainers_cache_path("scori-test/bus-factor")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/bus-factor/stats/contributors",
+        json=[
+            {
+                "author": {"login": "alice"},
+                "weeks": [{"w": _weeks_ago(1), "c": 3}, {"w": _weeks_ago(10), "c": 0}],
+            },
+            {
+                "author": {"login": "bob"},
+                "weeks": [{"w": _weeks_ago(2), "c": 1}],
+            },
+            {
+                # No commits within the 90-day window -> not "active".
+                "author": {"login": "carol"},
+                "weeks": [{"w": _weeks_ago(30), "c": 5}],
+            },
+        ],
+        status=200,
+    )
+    try:
+        assert _fetch_active_maintainers("scori-test", "bus-factor") == 2
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_active_maintainers_202_not_cached() -> None:
+    """GitHub computes contributor stats asynchronously and returns 202
+    with an empty body on a repo's first-ever request -- treated as "not
+    yet available," not an error, and deliberately not cached so a later
+    run can get a real answer once GitHub finishes computing it."""
+    cache_path = _maintainers_cache_path("scori-test/pending-stats")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/pending-stats/stats/contributors",
+        status=202,
+    )
+    try:
+        assert _fetch_active_maintainers("scori-test", "pending-stats") is None
+        assert not cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_active_maintainers_404_caches_none() -> None:
+    cache_path = _maintainers_cache_path("scori-test/missing-repo")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/missing-repo/stats/contributors",
+        status=404,
+    )
+    try:
+        assert _fetch_active_maintainers("scori-test", "missing-repo") is None
+        assert cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+def test_fetch_active_maintainers_uses_disk_cache() -> None:
+    cache_path = _maintainers_cache_path("scori-test/cached-maintainers")
+    cache_path.unlink(missing_ok=True)
+    cache_path.write_text('{"active_maintainers": 9}', encoding="utf-8")
+    try:
+        assert _fetch_active_maintainers("scori-test", "cached-maintainers") == 9
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_days_since_last_commit_parses_commit_date() -> None:
+    cache_path = _lastcommit_cache_path("scori-test/recent-commit")
+    cache_path.unlink(missing_ok=True)
+    five_days_ago = datetime.now(UTC) - timedelta(days=5)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/recent-commit/commits",
+        json=[
+            {
+                "commit": {
+                    "committer": {
+                        "date": five_days_ago.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    }
+                }
+            }
+        ],
+        status=200,
+    )
+    try:
+        assert _fetch_days_since_last_commit("scori-test", "recent-commit") == 5
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_days_since_last_commit_404_caches_none() -> None:
+    cache_path = _lastcommit_cache_path("scori-test/missing-repo-2")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/missing-repo-2/commits",
+        status=404,
+    )
+    try:
+        assert _fetch_days_since_last_commit("scori-test", "missing-repo-2") is None
+        assert cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_days_since_last_commit_network_error_not_cached() -> None:
+    cache_path = _lastcommit_cache_path("scori-test/commit-error")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/commit-error/commits",
+        status=500,
+    )
+    try:
+        assert _fetch_days_since_last_commit("scori-test", "commit-error") is None
+        assert not cache_path.exists()
     finally:
         cache_path.unlink(missing_ok=True)
 

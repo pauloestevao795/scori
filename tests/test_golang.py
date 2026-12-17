@@ -358,6 +358,9 @@ def test_compute_go_transitive_pts(
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.golang._fetch_days_since_last_commit")
+@patch("scori.golang._fetch_active_maintainers")
+@patch("scori.golang._fetch_scorecard_score")
 @patch("scori.golang._fetch_github_license")
 @patch("scori.golang._go_version_time")
 @patch("scori.golang._fetch_go")
@@ -365,6 +368,9 @@ def test_compute_go_includes_license(
     mock_fetch: Any,
     mock_vtime: Any,
     mock_license: Any,
+    mock_scorecard: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
     tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
@@ -376,6 +382,9 @@ def test_compute_go_includes_license(
     }
     mock_vtime.return_value = ""
     mock_license.return_value = "MIT"
+    mock_scorecard.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
     dep = Dependency(
@@ -412,6 +421,8 @@ def test_compute_go_license_none_without_owner_repo(
     assert result["license"] is None
 
 
+@patch("scori.golang._fetch_days_since_last_commit")
+@patch("scori.golang._fetch_active_maintainers")
 @patch("scori.golang._fetch_github_license")
 @patch("scori.golang._fetch_scorecard_score")
 @patch("scori.golang._go_version_time")
@@ -421,6 +432,8 @@ def test_compute_go_includes_scorecard_score(
     mock_vtime: Any,
     mock_scorecard: Any,
     mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
     tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
@@ -433,6 +446,8 @@ def test_compute_go_includes_scorecard_score(
     mock_vtime.return_value = ""
     mock_scorecard.return_value = 9.3
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
     dep = Dependency(
@@ -471,3 +486,67 @@ def test_compute_go_scorecard_none_without_owner_repo(
 
     assert result["scorecard_score"] is None
     mock_scorecard.assert_not_called()
+
+
+@patch("scori.golang._fetch_days_since_last_commit")
+@patch("scori.golang._fetch_active_maintainers")
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_includes_maintainer_signals(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("github.com/gin-gonic/gin", "1.8.0", "Go")] = (0, 0, [])
+    _osv_cache[("github.com/gin-gonic/gin", "1.9.1", "Go")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_GO_RETURN,
+        "owner_repo": ("gin-gonic", "gin"),
+    }
+    mock_vtime.return_value = ""
+    mock_maintainers.return_value = 6
+    mock_last_commit.return_value = 9
+
+    from scori._types import Dependency
+    dep = Dependency(
+        name="github.com/gin-gonic/gin",
+        version_spec="v1.8.0",
+        source_file="go.mod",
+    )
+    result = compute_go(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] == 6
+    assert result["days_since_last_commit"] == 9
+    mock_maintainers.assert_called_once_with("gin-gonic", "gin")
+    mock_last_commit.assert_called_once_with("gin-gonic", "gin")
+
+
+@patch("scori.golang._fetch_active_maintainers")
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_maintainer_signals_none_without_owner_repo(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    mock_maintainers: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("github.com/gin-gonic/gin", "1.8.0", "Go")] = (0, 0, [])
+    _osv_cache[("github.com/gin-gonic/gin", "1.9.1", "Go")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_GO_RETURN
+    mock_vtime.return_value = ""
+
+    from scori._types import Dependency
+    dep = Dependency(
+        name="github.com/gin-gonic/gin",
+        version_spec="v1.8.0",
+        source_file="go.mod",
+    )
+    result = compute_go(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] is None
+    assert result["days_since_last_commit"] is None
+    mock_maintainers.assert_not_called()

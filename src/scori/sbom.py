@@ -73,6 +73,22 @@ def to_cyclonedx(results: list[FrictionResult]) -> dict[str, Any]:
                         else str(r["typosquat_risk"]).lower()
                     ),
                 },
+                {
+                    "name": "scori:active-maintainers",
+                    "value": (
+                        "unknown"
+                        if r["active_maintainers"] is None
+                        else str(r["active_maintainers"])
+                    ),
+                },
+                {
+                    "name": "scori:days-since-last-commit",
+                    "value": (
+                        "unknown"
+                        if r["days_since_last_commit"] is None
+                        else str(r["days_since_last_commit"])
+                    ),
+                },
             ],
         }
         licenses = _cyclonedx_licenses(r["license"])

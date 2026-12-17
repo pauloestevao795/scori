@@ -191,6 +191,8 @@ The **Install** column flags a dependency whose install mechanism can run arbitr
 
 The **Typo** column flags a dependency whose name looks like a typosquat of a much more popular package (e.g. the real malicious npm package `crossenv` impersonating `cross-env`) — purely informational, never folded into the friction score. `⚠ looks like 'X'` names the popular package it resembles; `—` covers both "checked and clear" and "this ecosystem has no reference list to check against." Scoped to npm and Python/PyPI only. See [Typosquat detection](#typosquat-detection) below.
 
+The **Maintainers** column shows `active_maintainers`/`days_since_last_commit` compactly (e.g. `2 active · 14d ago`) — purely informational, never folded into the friction score, and scori doesn't compute a risk verdict from it. `—` means neither field resolved (not GitHub-hosted, or one of the ecosystems without owner/repo resolution for this signal). See [Maintainer activity](#maintainer-activity) below.
+
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
 `scori monitor` shows only packages with a newer release available, sorted by friction score (highest first), and marks with ★ any package where updating also fixes known CVEs.
@@ -248,6 +250,8 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://hub.docker.com/v2/repositories/{namespace}/{image}/tags` | All published tags + `last_updated` + manifest digest for a Docker Hub base image |
 | `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks or Docker coverage) |
 | `https://api.securityscorecards.dev/projects/github.com/{owner}/{repo}` | OpenSSF Scorecard health score (0–10), shown as the **Scorecard** column — informational only, never part of the friction score |
+| `https://api.github.com/repos/{owner}/{repo}/stats/contributors` | Per-contributor weekly commit activity, used to count `active_maintainers` (a commit in the last 90 days) |
+| `https://api.github.com/repos/{owner}/{repo}/commits?per_page=1` | The default branch's newest commit date, used for `days_since_last_commit` |
 
 OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version comparator, so OSV's own server-side version filter silently returns nothing for any version. scori fetches every advisory for an action unfiltered and determines applicability to the actual pinned ref client-side instead, against each advisory's `fixed` event. OSV has no ecosystem for container base images at all (confirmed live — it rejects both "Docker" and "OCI" as invalid ecosystem names), so Docker's `cve_current`/`cve_latest` are always `(0, 0)`.
 
@@ -289,6 +293,12 @@ Every dependency also carries a `typosquat_risk` field (`true`/`false` once chec
 scori has a hard no-account guarantee, so this can't be a live lookup against a ranking API — instead it bundles two small, *static* seed lists (a few hundred long-established names each) of popular npm and PyPI package names, hand-curated once rather than fetched live. A hand-written Levenshtein edit-distance check (no new runtime dependency) flags a name within distance 1 (names ≤ 6 characters) or 2 (longer names) of a popular name it isn't itself — tuned against real historical pairs like `reqeusts`/`requests`, `colourama`/`colorama`, and the actual malicious npm package `crossenv`/`cross-env`, while correctly not flagging a package against its own underscore/hyphen spelling variant (`python_dateutil` vs. `python-dateutil`).
 
 Scoped to npm and Python/PyPI only — by far the two ecosystems with the most documented real-world typosquatting incidents. Every other ecosystem always reports `typosquat_risk: null` — not "confirmed safe," just "no reference list to check against."
+
+### Maintainer activity
+
+Every dependency also carries `active_maintainers` (contributors with a commit in the last 90 days) and `days_since_last_commit` (age of the default branch's newest commit), both `int | None`. Distinct from the **Scorecard** column: Scorecard measures project hygiene (branch protection, fuzzing, pinned CI, ...), not whether anyone is still actively maintaining the project. Neither field is folded into the friction score, and scori doesn't compute a derived risk label from them — it shows the two raw facts (rendered as e.g. `2 active · 14d ago` in table output) and leaves the interpretation to you.
+
+Reuses the exact `owner/repo` resolution the Scorecard column already has, so the same six ecosystems get real data: **Python, npm, Go, Rust, Swift, and GitHub Actions**, via GitHub's own REST API (`/stats/contributors` and `/commits`, both no-auth-required and `GITHUB_TOKEN`-aware). The other seven — Java, .NET, Ruby, PHP, Dart, Elixir, Lua — always report both fields as `null`. GitHub computes `/stats/contributors` asynchronously and returns `202 Accepted` with an empty body on a repo's first-ever request; scori treats that as "not yet available" and doesn't cache it, so a later run can get a real answer once GitHub finishes computing it.
 
 ### Version resolution
 
@@ -438,7 +448,7 @@ print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`, `install_script_risk`, `install_script_signals`, `typosquat_risk`, `typosquat_similar_to`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`, `install_script_risk`, `install_script_signals`, `typosquat_risk`, `typosquat_similar_to`, `active_maintainers`, `days_since_last_commit`.
 
 ---
 

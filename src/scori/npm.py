@@ -32,6 +32,8 @@ from ._types import Dependency, FrictionResult, VersionJump
 from .friction import (
     CACHE_DIR,
     CACHE_TTL_SECONDS,
+    _fetch_active_maintainers,
+    _fetch_days_since_last_commit,
     _fetch_github_changelog,
     _fetch_github_releases,
     _fetch_osv,
@@ -514,6 +516,8 @@ def compute_npm(
             install_script_signals=[],
             typosquat_risk=typosquat_risk,
             typosquat_similar_to=typosquat_similar_to,
+            active_maintainers=None,
+            days_since_last_commit=None,
         )
 
     npm: dict[str, Any] = data["npm"]
@@ -521,6 +525,10 @@ def compute_npm(
     changelog: str = data.get("changelog") or ""
     owner_repo = data.get("owner_repo")
     scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
+    active_maintainers = _fetch_active_maintainers(*owner_repo) if owner_repo else None
+    days_since_last_commit = (
+        _fetch_days_since_last_commit(*owner_repo) if owner_repo else None
+    )
 
     dist_tags = npm.get("dist-tags") or {}
     latest = str(dist_tags.get("latest") or "0.0.0")
@@ -583,4 +591,6 @@ def compute_npm(
         install_script_signals=install_script_signals,
         typosquat_risk=typosquat_risk,
         typosquat_similar_to=typosquat_similar_to,
+        active_maintainers=active_maintainers,
+        days_since_last_commit=days_since_last_commit,
     )

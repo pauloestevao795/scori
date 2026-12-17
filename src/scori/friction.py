@@ -381,6 +381,168 @@ def _fetch_scorecard_score(owner: str, repo: str) -> float | None:
     return score_val
 
 
+_GITHUB_REPOS_API_BASE = "https://api.github.com/repos"
+
+
+def _maintainers_cache_path(owner_repo: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", owner_repo.lower())
+    return CACHE_DIR / f"maintainers_{safe}.json"
+
+
+def _maintainers_cache_read(owner_repo: str) -> dict[str, Any] | None:
+    path = _maintainers_cache_path(owner_repo)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _maintainers_cache_write(owner_repo: str, payload: dict[str, Any]) -> None:
+    path = _maintainers_cache_path(owner_repo)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def _fetch_active_maintainers(owner: str, repo: str) -> int | None:
+    """Number of contributors with at least one commit in the last 90 days
+    — a simple, defensible bus-factor proxy via GitHub's per-contributor
+    weekly commit-activity stats (`/stats/contributors`). Distinct from
+    `scorecard_score`: Scorecard measures project hygiene (branch
+    protection, fuzzing, pinned CI, ...), not "how many people are still
+    actually showing up." GitHub computes this endpoint's data
+    asynchronously and returns `202 Accepted` with an empty body on a
+    repo's first-ever request while it does so — treated the same as any
+    other "not yet available" result (None) and deliberately NOT cached,
+    so a later run can get a real answer once GitHub finishes computing
+    it, same "don't cache transient failures" principle as every fetch in
+    this project since v2.1.0/v2.5.0/v2.8.0/v2.9.0. A real `404` (no such
+    repo) and a real `200` (including zero active contributors) are both
+    cached, since those are facts, not transient hiccups."""
+    owner_repo = f"{owner}/{repo}"
+    cached = _maintainers_cache_read(owner_repo)
+    if cached is not None:
+        count = cached.get("active_maintainers")
+        return int(count) if count is not None else None
+
+    try:
+        r = requests.get(
+            f"{_GITHUB_REPOS_API_BASE}/{owner}/{repo}/stats/contributors",
+            headers=_gh_headers(),
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
+    if r.status_code == 202:
+        return None  # GitHub is still computing stats for this repo
+    if r.status_code == 404:
+        _maintainers_cache_write(owner_repo, {"active_maintainers": None})
+        return None
+    if not r.ok:
+        return None
+    try:
+        contributors = r.json()
+    except ValueError:
+        return None
+    if not isinstance(contributors, list):
+        return None
+
+    cutoff = time.time() - 90 * 86400
+
+    def _active_since_cutoff(contributor: Any) -> bool:
+        if not isinstance(contributor, dict):
+            return False
+        return any(
+            isinstance(week, dict)
+            and week.get("c", 0) > 0
+            and week.get("w", 0) >= cutoff
+            for week in contributor.get("weeks") or []
+        )
+
+    active = sum(1 for contributor in contributors if _active_since_cutoff(contributor))
+    _maintainers_cache_write(owner_repo, {"active_maintainers": active})
+    return active
+
+
+def _lastcommit_cache_path(owner_repo: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", owner_repo.lower())
+    return CACHE_DIR / f"lastcommit_{safe}.json"
+
+
+def _lastcommit_cache_read(owner_repo: str) -> dict[str, Any] | None:
+    path = _lastcommit_cache_path(owner_repo)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _lastcommit_cache_write(owner_repo: str, payload: dict[str, Any]) -> None:
+    path = _lastcommit_cache_path(owner_repo)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def _fetch_days_since_last_commit(owner: str, repo: str) -> int | None:
+    """Age in days of the default branch's newest commit — much cheaper
+    than the full contributor-stats endpoint above (a single commits
+    request capped to one result), and a useful signal on its own: a
+    project with several "active" contributors by the 90-day window above
+    but whose newest commit is still over a year old tells a different
+    story than the count alone."""
+    owner_repo = f"{owner}/{repo}"
+    cached = _lastcommit_cache_read(owner_repo)
+    if cached is not None:
+        days = cached.get("days_since_last_commit")
+        return int(days) if days is not None else None
+
+    try:
+        r = requests.get(
+            f"{_GITHUB_REPOS_API_BASE}/{owner}/{repo}/commits",
+            headers=_gh_headers(),
+            params={"per_page": 1},
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
+    if r.status_code == 404:
+        _lastcommit_cache_write(owner_repo, {"days_since_last_commit": None})
+        return None
+    if not r.ok:
+        return None
+    try:
+        commits = r.json()
+    except ValueError:
+        return None
+    if not isinstance(commits, list) or not commits:
+        return None
+    latest_commit = commits[0]
+    commit_info = (
+        (latest_commit.get("commit") or {}) if isinstance(latest_commit, dict) else {}
+    )
+    date_str = (commit_info.get("committer") or {}).get("date") or (
+        commit_info.get("author") or {}
+    ).get("date")
+    if not date_str:
+        return None
+    try:
+        commit_date = datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    days = max(0, (datetime.now(UTC) - commit_date).days)
+    _lastcommit_cache_write(owner_repo, {"days_since_last_commit": days})
+    return days
+
+
 _GITHUB_LICENSE_API_BASE = "https://api.github.com/repos"
 
 # Matches a PyPI trove classifier's license suffix, e.g. "License :: OSI
@@ -751,6 +913,8 @@ def compute(
             install_script_signals=[],
             typosquat_risk=typosquat_risk,
             typosquat_similar_to=typosquat_similar_to,
+            active_maintainers=None,
+            days_since_last_commit=None,
         )
 
     pypi: dict[str, Any] = data["pypi"]
@@ -758,6 +922,10 @@ def compute(
     changelog: str = data.get("changelog") or ""
     owner_repo = data.get("owner_repo")
     scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
+    active_maintainers = _fetch_active_maintainers(*owner_repo) if owner_repo else None
+    days_since_last_commit = (
+        _fetch_days_since_last_commit(*owner_repo) if owner_repo else None
+    )
 
     latest = (pypi.get("info") or {}).get("version") or "0.0.0"
     current = _current_version_from_spec(dep["version_spec"], dep["name"], project_root)
@@ -832,4 +1000,6 @@ def compute(
         install_script_signals=install_script_signals,
         typosquat_risk=typosquat_risk,
         typosquat_similar_to=typosquat_similar_to,
+        active_maintainers=active_maintainers,
+        days_since_last_commit=days_since_last_commit,
     )

@@ -743,11 +743,34 @@ shallow, unmaintained lists; every other ecosystem reports
 `typosquat_risk: null` — not "confirmed safe," just "no reference list to
 check against."
 
+**v2.13.0 — maintainer "bus factor" signal.** Every result now carries
+two more raw numbers: `active_maintainers` (contributors with a commit in
+the last 90 days) and `days_since_last_commit` (age of the default
+branch's newest commit). Distinct from `scorecard_score` (v2.7.0):
+Scorecard measures project *hygiene* — branch protection, fuzzing,
+pinned CI — not "is anyone still actually showing up." A project with one
+maintainer who hasn't committed in 18 months is a real risk Scorecard's
+checks don't directly capture. No derived risk label/boolean is computed
+here — scori shows the two facts and leaves the interpretation to the
+user, same principle as showing Scorecard's raw score instead of a
+pass/fail verdict. Reuses the exact owner/repo resolution `scorecard_score`
+already has, so the same six ecosystems get real data — Python, npm, Go,
+Rust, Swift, and GitHub Actions — via GitHub's own REST API (contributor
+weekly commit stats and the default branch's latest commit, both already
+no-auth-required and `GITHUB_TOKEN`-aware like every other GitHub call
+this project makes); the other seven (Java, .NET, Ruby, PHP, Dart,
+Elixir, Lua) report both fields as `null`, same partial coverage as
+Scorecard itself. GitHub computes the contributor-stats endpoint
+asynchronously and returns `202 Accepted` with an empty body on a repo's
+first-ever request — treated as "not yet available" and deliberately not
+cached, unlike a real `404`/`200`, so a later run can get a real answer
+once GitHub finishes computing it.
+
 ## Other ideas (unprioritized)
 
-Eight ideas approved for the next push after v2.12.0, queued here until
+Seven ideas approved for the next push after v2.13.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.12.0 run just went through):
+lifecycle the v2.8.0–v2.13.0 run just went through):
 
 - **Policy engine (`scori check`)** — combined rules beyond today's
   single `--ci`/`--threshold` gate (e.g. "fail if Critical *and* an
@@ -774,10 +797,6 @@ lifecycle the v2.8.0–v2.12.0 run just went through):
 - **Auto-file issues for high-friction updates** — an alternative to
   `scori fix` (v0.7, which opens a PR): file one issue per
   above-threshold dependency on GitHub Issues/Jira instead.
-- **Maintainer "bus factor" signal** — active-maintainer count / commit
-  recency via the GitHub API, as its own field distinct from
-  `scorecard_score` (v2.7.0) — Scorecard measures project hygiene, not
-  abandonment risk.
 
 ## How to contribute
 

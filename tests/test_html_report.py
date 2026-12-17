@@ -33,6 +33,8 @@ def _result(**overrides: object) -> FrictionResult:
         "install_script_signals": [],
         "typosquat_risk": None,
         "typosquat_similar_to": None,
+        "active_maintainers": None,
+        "days_since_last_commit": None,
     }
     base.update(overrides)  # type: ignore[typeddict-item]
     return base

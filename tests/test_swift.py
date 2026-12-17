@@ -210,11 +210,16 @@ def test_scan_swift_empty_project(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_basic(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     url = "https://github.com/apple/swift-log.git"
     _osv_cache.clear()
@@ -227,6 +232,8 @@ def test_compute_swift_basic(
     }
     mock_scorecard.return_value = None
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
 
@@ -240,11 +247,16 @@ def test_compute_swift_basic(
     assert result["yanked"] is False
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_includes_license(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     url = "https://github.com/apple/swift-log.git"
     _osv_cache.clear()
@@ -257,6 +269,8 @@ def test_compute_swift_includes_license(
     }
     mock_scorecard.return_value = None
     mock_license.return_value = "Apache-2.0"
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
 
@@ -266,11 +280,16 @@ def test_compute_swift_includes_license(
     mock_license.assert_called_once_with("apple", "swift-log")
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_up_to_date(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     url = "https://github.com/vapor/vapor.git"
     _osv_cache.clear()
@@ -282,6 +301,8 @@ def test_compute_swift_up_to_date(
     }
     mock_scorecard.return_value = None
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
 
@@ -315,11 +336,16 @@ def test_compute_swift_unresolvable_latest(
     assert result["score"] == 0
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_with_cves(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     url = "https://github.com/foo/vuln.git"
     _osv_cache.clear()
@@ -332,6 +358,8 @@ def test_compute_swift_with_cves(
     }
     mock_scorecard.return_value = None
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
 
@@ -342,11 +370,16 @@ def test_compute_swift_with_cves(
     assert result["cwe_ids"] == ["CWE-79"]
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_prefers_resolved_version(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     (tmp_path / "Package.resolved").write_text(_PACKAGE_RESOLVED_V2)
     url = "https://github.com/apple/swift-log.git"
@@ -357,6 +390,8 @@ def test_compute_swift_prefers_resolved_version(
     }
     mock_scorecard.return_value = None
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
     _osv_cache.clear()
     _osv_cache[(url, "1.5.3", "SwiftURL")] = (0, 0, [])
 
@@ -367,11 +402,16 @@ def test_compute_swift_prefers_resolved_version(
     assert result["current_version"] == "1.5.3"
 
 
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
 @patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any,
+    mock_maintainers: Any,
+    mock_last_commit: Any,
+    tmp_path: Path,
 ) -> None:
     url = "https://github.com/apple/swift-log.git"
     _osv_cache.clear()
@@ -383,6 +423,8 @@ def test_compute_swift_includes_scorecard_score(
     }
     mock_scorecard.return_value = 7.2
     mock_license.return_value = None
+    mock_maintainers.return_value = None
+    mock_last_commit.return_value = None
 
     from scori._types import Dependency
 
@@ -391,6 +433,58 @@ def test_compute_swift_includes_scorecard_score(
 
     assert result["scorecard_score"] == 7.2
     mock_scorecard.assert_called_once_with("apple", "swift-log")
+
+
+@patch("scori.swift._fetch_days_since_last_commit")
+@patch("scori.swift._fetch_active_maintainers")
+@patch("scori.swift._fetch_swift")
+def test_compute_swift_includes_maintainer_signals(
+    mock_fetch: Any, mock_maintainers: Any, mock_last_commit: Any, tmp_path: Path
+) -> None:
+    url = "https://github.com/apple/swift-log.git"
+    _osv_cache.clear()
+    _osv_cache[(url, "1.5.0", "SwiftURL")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "url": url,
+        "latest_version": "1.5.0",
+        "published_by_version": {},
+    }
+    mock_maintainers.return_value = 2
+    mock_last_commit.return_value = 400
+
+    from scori._types import Dependency
+
+    dep = Dependency(name=url, version_spec="1.5.0", source_file="Package.swift")
+    result = compute_swift(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] == 2
+    assert result["days_since_last_commit"] == 400
+    mock_maintainers.assert_called_once_with("apple", "swift-log")
+
+
+@patch("scori.swift._fetch_active_maintainers")
+@patch("scori.swift._fetch_swift")
+def test_compute_swift_maintainer_signals_none_for_non_github_url(
+    mock_fetch: Any, mock_maintainers: Any, tmp_path: Path
+) -> None:
+    url = "https://gitlab.com/foo/bar.git"
+    _osv_cache.clear()
+    _osv_cache[(url, "1.0.0", "SwiftURL")] = (0, 0, [])
+    _osv_cache[(url, "0.0.0", "SwiftURL")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "url": url,
+        "latest_version": "0.0.0",
+        "published_by_version": {},
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(name=url, version_spec="1.0.0", source_file="Package.swift")
+    result = compute_swift(dep, project_root=tmp_path)
+
+    assert result["active_maintainers"] is None
+    assert result["days_since_last_commit"] is None
+    mock_maintainers.assert_not_called()
 
 
 @patch("scori.swift._fetch_scorecard_score")

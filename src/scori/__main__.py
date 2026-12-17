@@ -189,6 +189,23 @@ def _fmt_typosquat_plain(risk: bool | None, similar_to: str | None) -> str:
     return f"⚠ looks like '{similar_to}'" if risk else "—"
 
 
+def _fmt_maintainers(active: int | None, days: int | None) -> str:
+    """Compact rendering of the two raw bus-factor numbers (see
+    friction.py's `_fetch_active_maintainers`/`_fetch_days_since_last_commit`)
+    — "—" when neither is available (not GitHub-hosted, or one of the seven
+    ecosystems without owner/repo resolution for this signal). No derived
+    risk label is computed here; scori shows the two facts and leaves the
+    interpretation to the user, same principle as Scorecard's raw score."""
+    if active is None and days is None:
+        return "—"
+    parts = []
+    if active is not None:
+        parts.append(f"{active} active")
+    if days is not None:
+        parts.append(f"{days}d ago")
+    return " · ".join(parts)
+
+
 def _format_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — friction scores")
     table.add_column("Package", overflow="fold")
@@ -202,6 +219,7 @@ def _format_table(results: list[FrictionResult]) -> None:
     table.add_column("License")
     table.add_column("Install", justify="center")
     table.add_column("Typo")
+    table.add_column("Maintainers")
     color_map = {
         "Low": "green",
         "Medium": "yellow",
@@ -223,6 +241,7 @@ def _format_table(results: list[FrictionResult]) -> None:
             _fmt_license(r["license"], r["license_incompatible"]),
             _fmt_install_script(r["install_script_risk"]),
             _fmt_typosquat(r["typosquat_risk"], r["typosquat_similar_to"]),
+            _fmt_maintainers(r["active_maintainers"], r["days_since_last_commit"]),
         )
     console.print(table)
 
@@ -253,14 +272,17 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
         )
     rows = [
         "| Package | Current | Latest | Jump | Score | Label | Vuln | Scorecard "
-        "| License | Install | Typo |",
+        "| License | Install | Typo | Maintainers |",
         "|---------|---------|--------|------|------:|-------|:----:|----------:"
-        "|---------|:-------:|------|",
+        "|---------|:-------:|------|-------------|",
     ]
     for r in results:
         emoji = label_emoji.get(r["label"], "⚪")
         cve_cell = _fmt_cves_plain(r["cve_current"], r["cve_latest"])
         typo_cell = _fmt_typosquat_plain(r["typosquat_risk"], r["typosquat_similar_to"])
+        maintainers_cell = _fmt_maintainers(
+            r["active_maintainers"], r["days_since_last_commit"]
+        )
         rows.append(
             f"| {r['name']} | {r['current_version']} | {r['latest_version']} "
             f"| {r['version_jump']} | {r['score']} "
@@ -268,7 +290,7 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
             f"| {_fmt_scorecard(r['scorecard_score'])} "
             f"| {_fmt_license_plain(r['license'], r['license_incompatible'])} "
             f"| {_fmt_install_script_plain(r['install_script_risk'])} "
-            f"| {typo_cell} |"
+            f"| {typo_cell} | {maintainers_cell} |"
         )
     return header + "\n".join(rows)
 
@@ -276,6 +298,9 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
 def _html_row(r: FrictionResult) -> str:
     typo_cell = _esc(
         _fmt_typosquat_plain(r["typosquat_risk"], r["typosquat_similar_to"])
+    )
+    maintainers_cell = _esc(
+        _fmt_maintainers(r["active_maintainers"], r["days_since_last_commit"])
     )
     return (
         f"<tr><td>{_esc(r['name'])}</td><td>{_esc(r['current_version'])}</td>"
@@ -286,6 +311,7 @@ def _html_row(r: FrictionResult) -> str:
         f"<td>{_esc(_fmt_license_plain(r['license'], r['license_incompatible']))}</td>"
         f"<td>{_esc(_fmt_install_script_plain(r['install_script_risk']))}</td>"
         f"<td>{typo_cell}</td>"
+        f"<td>{maintainers_cell}</td>"
         "</tr>"
     )
 
@@ -299,7 +325,8 @@ def _format_html(results: list[FrictionResult]) -> str:
         "<table border='1' cellpadding='6' cellspacing='0'>"
         "<thead><tr><th>Package</th><th>Current</th><th>Latest</th>"
         "<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th>"
-        "<th>Scorecard</th><th>License</th><th>Install</th><th>Typo</th></tr></thead>"
+        "<th>Scorecard</th><th>License</th><th>Install</th><th>Typo</th>"
+        "<th>Maintainers</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></body></html>"
     )
 
@@ -540,6 +567,9 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
         typo_cell = _esc(
             _fmt_typosquat_plain(r["typosquat_risk"], r["typosquat_similar_to"])
         )
+        maintainers_cell = _esc(
+            _fmt_maintainers(r["active_maintainers"], r["days_since_last_commit"])
+        )
         rows += (
             f"<tr>"
             f'<td><span class="dot dot-{lbl}"></span>{_esc(r["name"])}</td>'
@@ -554,6 +584,7 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
             f"</td>"
             f"<td>{_esc(_fmt_install_script_plain(r['install_script_risk']))}</td>"
             f"<td>{typo_cell}</td>"
+            f"<td>{maintainers_cell}</td>"
             f"<td>{_esc(r['recommendation'])}</td>"
             f"</tr>\n"
         )
@@ -575,7 +606,8 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
 <thead><tr>
 <th>Package</th><th>Current</th><th>Latest</th>
 <th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th><th>Scorecard</th>
-<th>License</th><th>Install</th><th>Typo</th><th>Recommendation</th>
+<th>License</th><th>Install</th><th>Typo</th><th>Maintainers</th>
+<th>Recommendation</th>
 </tr></thead>
 <tbody>{rows}</tbody>
 </table>

@@ -27,6 +27,8 @@ def _result(
         install_script_signals=[],
         typosquat_risk=None,
         typosquat_similar_to=None,
+        active_maintainers=None,
+        days_since_last_commit=None,
     )
 
 
@@ -67,6 +69,18 @@ def test_to_cyclonedx_scori_properties() -> None:
     assert props["scori:breaking-signals"] == "0"
     assert props["scori:install-script-risk"] == "unknown"
     assert props["scori:typosquat-risk"] == "unknown"
+    assert props["scori:active-maintainers"] == "unknown"
+    assert props["scori:days-since-last-commit"] == "unknown"
+
+
+def test_to_cyclonedx_active_maintainers_known() -> None:
+    r = _result("requests")
+    r["active_maintainers"] = 4
+    r["days_since_last_commit"] = 12
+    bom = to_cyclonedx([r])
+    props = {p["name"]: p["value"] for p in bom["components"][0]["properties"]}
+    assert props["scori:active-maintainers"] == "4"
+    assert props["scori:days-since-last-commit"] == "12"
 
 
 def test_to_cyclonedx_typosquat_risk_flagged() -> None:

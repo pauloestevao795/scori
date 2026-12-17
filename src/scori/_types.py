@@ -34,3 +34,5 @@ class FrictionResult(TypedDict):
     install_script_signals: list[str]  # human-readable findings behind the flag above
     typosquat_risk: bool | None  # True = name looks like a popular package; None = n/a
     typosquat_similar_to: str | None  # the popular package it looks like, when flagged
+    active_maintainers: int | None  # contributors with a commit in the last 90 days
+    days_since_last_commit: int | None  # age of the default branch's newest commit

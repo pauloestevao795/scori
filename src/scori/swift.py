@@ -44,6 +44,8 @@ from ._types import Dependency, FrictionResult, VersionJump
 from .friction import (
     CACHE_DIR,
     CACHE_TTL_SECONDS,
+    _fetch_active_maintainers,
+    _fetch_days_since_last_commit,
     _fetch_github_license,
     _fetch_github_releases,
     _fetch_osv,
@@ -308,6 +310,10 @@ def compute_swift(
     owner_repo = _github_owner_repo(url)
     scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
     license_id = _fetch_github_license(*owner_repo) if owner_repo else None
+    active_maintainers = _fetch_active_maintainers(*owner_repo) if owner_repo else None
+    days_since_last_commit = (
+        _fetch_days_since_last_commit(*owner_repo) if owner_repo else None
+    )
     current = _resolve_version_swift(identity, dep["version_spec"], project_root)
 
     jump: VersionJump
@@ -363,4 +369,6 @@ def compute_swift(
         install_script_signals=[],
         typosquat_risk=None,
         typosquat_similar_to=None,
+        active_maintainers=active_maintainers,
+        days_since_last_commit=days_since_last_commit,
     )
