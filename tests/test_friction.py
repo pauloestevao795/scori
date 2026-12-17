@@ -11,6 +11,7 @@ from scori.friction import (
     _fetch_osv_count,
     _label,
     _osv_cache,
+    _osv_raw_cache,
     _scan_breaking,
     _venv_version,
     _version_jump,
@@ -80,6 +81,7 @@ def test_current_version_from_spec_fallback_no_venv(tmp_path: Path) -> None:
 @rsps.activate
 def test_fetch_osv_count_with_vulns() -> None:
     _osv_cache.clear()
+    _osv_raw_cache.clear()
     rsps.add(
         rsps.POST,
         "https://api.osv.dev/v1/query",
@@ -92,6 +94,7 @@ def test_fetch_osv_count_with_vulns() -> None:
 @rsps.activate
 def test_fetch_osv_count_no_vulns() -> None:
     _osv_cache.clear()
+    _osv_raw_cache.clear()
     rsps.add(
         rsps.POST,
         "https://api.osv.dev/v1/query",
@@ -104,12 +107,14 @@ def test_fetch_osv_count_no_vulns() -> None:
 @rsps.activate
 def test_fetch_osv_count_api_error() -> None:
     _osv_cache.clear()
+    _osv_raw_cache.clear()
     rsps.add(rsps.POST, "https://api.osv.dev/v1/query", status=500)
     assert _fetch_osv_count("requests", "2.32.0") == 0
 
 
 def test_fetch_osv_count_uses_cache() -> None:
     _osv_cache.clear()
+    _osv_raw_cache.clear()
     _osv_cache[("requests", "2.32.0", "PyPI")] = (3, 3, [])
     assert _fetch_osv_count("requests", "2.32.0") == 3
 
@@ -117,6 +122,7 @@ def test_fetch_osv_count_uses_cache() -> None:
 @rsps.activate
 def test_fetch_osv_critical_cvss_weight() -> None:
     _osv_cache.clear()
+    _osv_raw_cache.clear()
     rsps.add(
         rsps.POST,
         "https://api.osv.dev/v1/query",

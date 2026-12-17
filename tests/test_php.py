@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from scori.friction import _osv_cache
 from scori.php import (
+    _fetch_fophp_advisories,
+    _fophp_matches_version,
     _from_composer_json,
     _from_composer_lock,
     _parse_composer_lock,
+    _php_vuln_counts,
     compute_php,
     load_transitive_counts_php,
     scan_php,
@@ -156,11 +158,14 @@ def test_scan_php_empty_project(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_basic(mock_fetch: Any, tmp_path: Path) -> None:
-    _osv_cache.clear()
-    _osv_cache[("monolog/monolog", "2.0.0", "Packagist")] = (0, 0, [])
-    _osv_cache[("monolog/monolog", "2.9.1", "Packagist")] = (0, 0, [])
+def test_compute_php_basic(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
     mock_fetch.return_value = {
         "package": "monolog/monolog",
         "latest_version": "2.9.1",
@@ -180,10 +185,14 @@ def test_compute_php_basic(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["yanked"] is False
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
-    _osv_cache.clear()
-    _osv_cache[("psr/log", "3.0.0", "Packagist")] = (0, 0, [])
+def test_compute_php_up_to_date(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
     mock_fetch.return_value = {
         "package": "psr/log",
         "latest_version": "3.0.0",
@@ -197,11 +206,28 @@ def test_compute_php_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["score"] == 0
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
-    _osv_cache.clear()
-    _osv_cache[("vendor/vuln", "1.0.0", "Packagist")] = (2, 3, ["CWE-79"])
-    _osv_cache[("vendor/vuln", "1.1.0", "Packagist")] = (0, 0, [])
+def test_compute_php_with_cves(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_fophp.return_value = []
+
+    def osv_raw_side_effect(
+        package: str, version: str, ecosystem: str = "Packagist"
+    ) -> list[dict[str, Any]]:
+        if version == "1.0.0":
+            return [
+                {"id": "CVE-TEST-1", "database_specific": {"severity": "CRITICAL"}},
+                {
+                    "id": "CVE-TEST-2",
+                    "database_specific": {"cwe_ids": ["CWE-79"]},
+                },
+            ]
+        return []
+
+    mock_osv_raw.side_effect = osv_raw_side_effect
     mock_fetch.return_value = {
         "package": "vendor/vuln",
         "latest_version": "1.1.0",
@@ -219,10 +245,14 @@ def test_compute_php_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["cwe_ids"] == ["CWE-79"]
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_unresolved_version(mock_fetch: Any, tmp_path: Path) -> None:
-    _osv_cache.clear()
-    _osv_cache[("vendor/foo", "1.0.0", "Packagist")] = (0, 0, [])
+def test_compute_php_unresolved_version(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
     mock_fetch.return_value = {
         "package": "vendor/foo",
         "latest_version": "1.0.0",
@@ -237,16 +267,20 @@ def test_compute_php_unresolved_version(mock_fetch: Any, tmp_path: Path) -> None
     assert result["cve_current"] == -1
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_php_prefers_lockfile_version(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
     (tmp_path / "composer.lock").write_text(_COMPOSER_LOCK)
     mock_fetch.return_value = {
         "package": "monolog/monolog",
         "latest_version": "2.9.1",
         "published_by_version": {},
     }
-    _osv_cache.clear()
-    _osv_cache[("monolog/monolog", "2.9.1", "Packagist")] = (0, 0, [])
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
 
     from scori._types import Dependency
 
@@ -257,11 +291,14 @@ def test_compute_php_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) -
     assert result["current_version"] == "2.9.1"
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
-def test_compute_php_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
-    _osv_cache.clear()
-    _osv_cache[("vendor/foo", "1.0.0", "Packagist")] = (0, 0, [])
-    _osv_cache[("vendor/foo", "2.0.0", "Packagist")] = (0, 0, [])
+def test_compute_php_transitive_pts(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
     mock_fetch.return_value = {
         "package": "vendor/foo",
         "latest_version": "2.0.0",
@@ -278,12 +315,14 @@ def test_compute_php_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["transitive_affected"] == 3
 
 
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
 def test_compute_php_abandoned_package_is_yanked(
-    mock_fetch: Any, tmp_path: Path
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
 ) -> None:
-    _osv_cache.clear()
-    _osv_cache[("swiftmailer/swiftmailer", "6.0.0", "Packagist")] = (0, 0, [])
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
     mock_fetch.return_value = {
         "package": "swiftmailer/swiftmailer",
         "latest_version": "6.0.0",
@@ -300,3 +339,179 @@ def test_compute_php_abandoned_package_is_yanked(
     )
     result = compute_php(dep, project_root=tmp_path)
     assert result["yanked"] is True
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+@patch("scori.php._fetch_php")
+def test_compute_php_fophp_advisory_adds_uncounted_cve(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    """A FriendsOfPHP advisory matching the current version is counted when
+    OSV doesn't already report the same id, but not double-counted when it
+    does."""
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=1.0.0", "<1.5.0"]]},
+    ]
+    mock_fetch.return_value = {
+        "package": "vendor/legacy",
+        "latest_version": "1.0.0",
+        "published_by_version": {},
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(
+        name="vendor/legacy", version_spec="1.0.0", source_file="composer.json"
+    )
+    result = compute_php(dep, project_root=tmp_path)
+    assert result["cve_current"] == 1
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+@patch("scori.php._fetch_php")
+def test_compute_php_fophp_advisory_deduped_against_osv(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = [{"id": "CVE-2024-FAKE"}]
+    mock_fophp.return_value = [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=1.0.0", "<1.5.0"]]},
+    ]
+    mock_fetch.return_value = {
+        "package": "vendor/legacy",
+        "latest_version": "1.0.0",
+        "published_by_version": {},
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(
+        name="vendor/legacy", version_spec="1.0.0", source_file="composer.json"
+    )
+    result = compute_php(dep, project_root=tmp_path)
+    assert result["cve_current"] == 1
+
+
+# ---------------------------------------------------------------------------
+# FriendsOfPHP Security Advisories
+# ---------------------------------------------------------------------------
+
+
+def test_fophp_matches_version_in_range() -> None:
+    assert _fophp_matches_version("1.2.0", [[">=1.0.0", "<1.5.0"]]) is True
+
+
+def test_fophp_matches_version_outside_range() -> None:
+    assert _fophp_matches_version("2.0.0", [[">=1.0.0", "<1.5.0"]]) is False
+
+
+def test_fophp_matches_version_multiple_ranges() -> None:
+    ranges = [[">=1.0.0", "<1.5.0"], [">=3.0.0", "<3.2.0"]]
+    assert _fophp_matches_version("3.1.0", ranges) is True
+
+
+def test_fophp_matches_version_invalid_specifier_is_skipped() -> None:
+    assert _fophp_matches_version("1.0.0", [["not-a-real-constraint!!"]]) is False
+
+
+def test_fophp_matches_version_invalid_version_returns_false() -> None:
+    assert _fophp_matches_version("not-a-version", [[">=1.0.0"]]) is False
+
+
+@patch("scori.php.requests.get")
+def test_fetch_fophp_advisories_parses_yaml(mock_get: Any, tmp_path: Path) -> None:
+    import scori.php as php_mod
+
+    php_mod.CACHE_DIR = tmp_path
+
+    listing_resp = type(
+        "R",
+        (),
+        {
+            "ok": True,
+            "json": lambda self: [
+                {"name": "CVE-2024-FAKE.yaml", "type": "file"},
+                {"name": "notes.txt", "type": "file"},
+                {"name": "subdir", "type": "dir"},
+            ],
+        },
+    )()
+    yaml_resp = type(
+        "R",
+        (),
+        {
+            "ok": True,
+            "text": (
+                "title: Fake vulnerability\n"
+                "cve: CVE-2024-FAKE\n"
+                "branches:\n"
+                "  1.x:\n"
+                "    versions:\n"
+                "      - '>=1.0.0'\n"
+                "      - '<1.5.0'\n"
+            ),
+        },
+    )()
+    mock_get.side_effect = [listing_resp, yaml_resp]
+
+    advisories = _fetch_fophp_advisories("vendor/legacy")
+    assert advisories == [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=1.0.0", "<1.5.0"]]}
+    ]
+
+
+@patch("scori.php.requests.get")
+def test_fetch_fophp_advisories_404_returns_empty(
+    mock_get: Any, tmp_path: Path
+) -> None:
+    import scori.php as php_mod
+
+    php_mod.CACHE_DIR = tmp_path
+    mock_get.return_value = type("R", (), {"ok": False})()
+
+    assert _fetch_fophp_advisories("vendor/unknown") == []
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+def test_php_vuln_counts_dedupes_by_id(mock_osv_raw: Any, mock_fophp: Any) -> None:
+    mock_osv_raw.return_value = [{"id": "CVE-2024-FAKE"}]
+    mock_fophp.return_value = [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=1.0.0", "<1.5.0"]]},
+    ]
+
+    total, weighted, _ = _php_vuln_counts("vendor/legacy", "1.0.0")
+    assert total == 1
+    assert weighted == 1
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+def test_php_vuln_counts_adds_fophp_only_advisory(
+    mock_osv_raw: Any, mock_fophp: Any
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=1.0.0", "<1.5.0"]]},
+    ]
+
+    total, weighted, _ = _php_vuln_counts("vendor/legacy", "1.0.0")
+    assert total == 1
+    assert weighted == 1
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+def test_php_vuln_counts_skips_fophp_advisory_out_of_range(
+    mock_osv_raw: Any, mock_fophp: Any
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = [
+        {"id": "CVE-2024-FAKE", "ranges": [[">=2.0.0", "<2.5.0"]]},
+    ]
+
+    total, weighted, _ = _php_vuln_counts("vendor/legacy", "1.0.0")
+    assert total == 0
+    assert weighted == 0

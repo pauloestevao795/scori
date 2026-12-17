@@ -30,10 +30,22 @@ from pathlib import Path
 from typing import Any, cast
 
 import requests
+import yaml
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from ._types import Dependency, FrictionResult, VersionJump
-from .friction import CACHE_DIR, CACHE_TTL_SECONDS, _fetch_osv, _label, _version_jump
+from .friction import (
+    CACHE_DIR,
+    CACHE_TTL_SECONDS,
+    _cvss_weight,
+    _fetch_osv_raw,
+    _gh_headers,
+    _label,
+    _version_jump,
+    _vuln_cwe_ids,
+    _vuln_ids,
+)
 
 _SKIP_DIRS = frozenset({
     "vendor", ".git", "node_modules", ".venv", "dist", "build",
@@ -257,6 +269,117 @@ def _php_months_outdated(published: str) -> float:
 
 
 # ---------------------------------------------------------------------------
+# FriendsOfPHP Security Advisories (supplements OSV's lagging Packagist feed)
+# ---------------------------------------------------------------------------
+
+_FOPHP_API_BASE = "https://api.github.com/repos/FriendsOfPHP/security-advisories"
+_FOPHP_RAW_BASE = (
+    "https://raw.githubusercontent.com/FriendsOfPHP/security-advisories/master"
+)
+
+
+def _fophp_cache_path(package: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", package)
+    return CACHE_DIR / f"fophp_{safe}.json"
+
+
+def _fophp_cache_read(package: str) -> list[dict[str, Any]] | None:
+    path = _fophp_cache_path(package)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(list[dict[str, Any]], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _fophp_cache_write(package: str, payload: list[dict[str, Any]]) -> None:
+    path = _fophp_cache_path(package)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def _fetch_fophp_advisories(package: str) -> list[dict[str, Any]]:
+    """Fetch FriendsOfPHP advisories for one vendor/package, with local cache.
+
+    Packagist advisories on OSV lag behind this feed (composer's own
+    canonical advisory database), so cross-referencing it directly surfaces
+    real CVEs scori would otherwise miss. One GitHub API call lists the
+    advisory filenames (subject to the usual 60/h unauthenticated rate
+    limit, or 5000/h with GITHUB_TOKEN); the YAML bodies themselves are
+    fetched from raw.githubusercontent.com, which isn't rate-limited the
+    same way.
+    """
+    cached = _fophp_cache_read(package)
+    if cached is not None:
+        return cached
+
+    advisories: list[dict[str, Any]] = []
+    try:
+        r = requests.get(
+            f"{_FOPHP_API_BASE}/contents/{package}", headers=_gh_headers(), timeout=10
+        )
+        if not r.ok:
+            _fophp_cache_write(package, advisories)
+            return advisories
+        for entry in r.json():
+            name = entry.get("name") or ""
+            if entry.get("type") != "file" or not name.endswith((".yaml", ".yml")):
+                continue
+            try:
+                raw = requests.get(f"{_FOPHP_RAW_BASE}/{package}/{name}", timeout=10)
+                if not raw.ok:
+                    continue
+                data = yaml.safe_load(raw.text) or {}
+            except (requests.RequestException, yaml.YAMLError):
+                continue
+            adv_id = str(data.get("cve") or data.get("ghsa") or name).upper()
+            ranges = [
+                list(branch.get("versions") or [])
+                for branch in (data.get("branches") or {}).values()
+            ]
+            advisories.append({"id": adv_id, "ranges": ranges})
+    except (requests.RequestException, ValueError):
+        advisories = []
+    _fophp_cache_write(package, advisories)
+    return advisories
+
+
+def _fophp_matches_version(version: str, ranges: list[list[str]]) -> bool:
+    try:
+        v = Version(version)
+    except InvalidVersion:
+        return False
+    for constraints in ranges:
+        try:
+            spec = SpecifierSet(",".join(constraints))
+        except InvalidSpecifier:
+            continue
+        if v in spec:
+            return True
+    return False
+
+
+def _php_vuln_counts(package: str, version: str) -> tuple[int, int, list[str]]:
+    """OSV + FriendsOfPHP vuln counts for one version, deduped by CVE/GHSA id."""
+    osv_vulns = _fetch_osv_raw(package, version, ecosystem="Packagist")
+    known_ids = _vuln_ids(osv_vulns)
+    extra = [
+        a
+        for a in _fetch_fophp_advisories(package)
+        if a["id"] not in known_ids and _fophp_matches_version(version, a["ranges"])
+    ]
+    total = len(osv_vulns) + len(extra)
+    # FriendsOfPHP carries no CVSS severity data, so each of its advisories
+    # weighs the same as a non-CRITICAL OSV entry (see _cvss_weight).
+    weighted = sum(_cvss_weight(v) for v in osv_vulns) + len(extra)
+    return total, weighted, _vuln_cwe_ids(osv_vulns)
+
+
+# ---------------------------------------------------------------------------
 # compute
 # ---------------------------------------------------------------------------
 
@@ -287,14 +410,12 @@ def compute_php(
     months_pts = min(10, int(months))
 
     if current not in ("0.0.0", ""):
-        cve_current_total, cve_current_w, cwe_ids = _fetch_osv(
-            dep["name"], current, ecosystem="Packagist"
+        cve_current_total, cve_current_w, cwe_ids = _php_vuln_counts(
+            dep["name"], current
         )
     else:
         cve_current_total, cve_current_w, cwe_ids = -1, -1, []
-    cve_latest_total, cve_latest_w, _ = _fetch_osv(
-        dep["name"], latest, ecosystem="Packagist"
-    )
+    cve_latest_total, cve_latest_w, _ = _php_vuln_counts(dep["name"], latest)
 
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)

@@ -469,11 +469,13 @@ three are new ground the project hasn't covered yet.
    lookup; `scanner.scan_all` and all three `__main__` dispatch sites read
    from it instead of repeating the chain, and a new ecosystem only needs
    one new entry.
-9. **Close PHP's partial OSV coverage** by cross-referencing the
+9. ✅ **Done (v2.3.0).** `compute_php` now cross-references the
    community-maintained
    [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
-   (a simple YAML-per-advisory feed) — Packagist advisories on OSV lag
-   behind it, so `scori friction --lang php` misses real, known CVEs today.
+   (a simple YAML-per-advisory feed) alongside OSV, deduplicating by
+   CVE/GHSA id so nothing is double-counted — Packagist advisories on OSV
+   lagged behind it, so `scori friction --lang php` used to miss real,
+   known CVEs that FriendsOfPHP already had.
 10. ✅ **Done (v2.2.0) for C#/.NET, Ruby, PHP, and Dart — not feasible for
     Java or Swift.** Each registry that actually exposes a real
     per-version or per-package removal signal now surfaces it: NuGet's

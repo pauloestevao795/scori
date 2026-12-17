@@ -173,6 +173,47 @@ def _vuln_cwe_ids(vulns: list[dict[str, Any]]) -> list[str]:
     return result
 
 
+def _vuln_ids(vulns: list[dict[str, Any]]) -> set[str]:
+    """Collect the OSV id plus every alias (e.g. CVE-/GHSA- ids), uppercased.
+
+    Lets a caller cross-reference a second advisory source without double
+    counting a vulnerability OSV already reports under a different id.
+    """
+    ids: set[str] = set()
+    for v in vulns:
+        if v.get("id"):
+            ids.add(str(v["id"]).upper())
+        for alias in v.get("aliases") or []:
+            ids.add(str(alias).upper())
+    return ids
+
+
+_osv_raw_cache: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+
+
+def _fetch_osv_raw(
+    package: str, version: str, ecosystem: str = "PyPI"
+) -> list[dict[str, Any]]:
+    """Return the raw OSV `vulns` list for a package/version, with cache."""
+    key = (package.lower(), version, ecosystem)
+    if key in _osv_raw_cache:
+        return _osv_raw_cache[key]
+    try:
+        r = requests.post(
+            "https://api.osv.dev/v1/query",
+            json={
+                "version": version,
+                "package": {"name": package, "ecosystem": ecosystem},
+            },
+            timeout=10,
+        )
+        vulns: list[dict[str, Any]] = r.json().get("vulns") or [] if r.ok else []
+    except requests.RequestException:
+        vulns = []
+    _osv_raw_cache[key] = vulns
+    return vulns
+
+
 def _fetch_osv(
     package: str, version: str, ecosystem: str = "PyPI"
 ) -> tuple[int, int, list[str]]:
@@ -186,22 +227,8 @@ def _fetch_osv(
     key = (package.lower(), version, ecosystem)
     if key in _osv_cache:
         return _osv_cache[key]
-    try:
-        r = requests.post(
-            "https://api.osv.dev/v1/query",
-            json={
-                "version": version,
-                "package": {"name": package, "ecosystem": ecosystem},
-            },
-            timeout=10,
-        )
-        vulns: list[dict[str, Any]] = r.json().get("vulns") or [] if r.ok else []
-        total = len(vulns)
-        weighted = sum(_cvss_weight(v) for v in vulns)
-        cwe_ids = _vuln_cwe_ids(vulns)
-    except requests.RequestException:
-        total, weighted, cwe_ids = 0, 0, []
-    result = (total, weighted, cwe_ids)
+    vulns = _fetch_osv_raw(package, version, ecosystem)
+    result = (len(vulns), sum(_cvss_weight(v) for v in vulns), _vuln_cwe_ids(vulns))
     _osv_cache[key] = result
     return result
 

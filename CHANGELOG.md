@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.3.0] - 2026-12-16
+
+### Added
+
+- **FriendsOfPHP Security Advisories as a second PHP vulnerability source.**
+  Packagist's OSV feed lags behind FriendsOfPHP's own advisory database for
+  some packages, so `compute_php` now queries both and merges the results,
+  deduplicating by CVE/GHSA id (via a new `_vuln_ids` helper in
+  `friction.py`) so an advisory reported by both sources is never
+  double-counted. FriendsOfPHP-only advisories are matched against the
+  current version using its branch-level composer-style version
+  constraints, and count as 1 weighted point each since the feed carries
+  no CVSS severity data. The advisory listing is fetched once per package
+  via the GitHub API (60 requests/hour unauthenticated, 5000/hour with a
+  `GITHUB_TOKEN` env var — same convention already used for GitHub-hosted
+  ecosystems) and cached on disk like every other ecosystem's data.
+
 ## [2.2.0] - 2026-12-16
 
 ### Added
