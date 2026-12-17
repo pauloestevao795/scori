@@ -196,6 +196,29 @@ def test_compute_ruby_basic(mock_fetch: Any, mock_yanked: Any, tmp_path: Path) -
 
 @patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
+def test_compute_ruby_includes_license(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("rails", "7.0.0", "RubyGems")] = (0, 0, [])
+    _osv_cache[("rails", "7.1.0", "RubyGems")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "gem": "rails",
+        "latest_version": "7.1.0",
+        "created_by_version": {},
+        "licenses_by_version": {"7.0.0": "MIT"},
+    }
+    mock_yanked.return_value = False
+
+    from scori._types import Dependency
+
+    dep = Dependency(name="rails", version_spec="7.0.0", source_file="Gemfile")
+    result = compute_ruby(dep, project_root=tmp_path)
+    assert result["license"] == "MIT"
+
+
+@patch("scori.ruby._ruby_is_yanked")
+@patch("scori.ruby._fetch_ruby")
 def test_compute_ruby_up_to_date(
     mock_fetch: Any, mock_yanked: Any, tmp_path: Path
 ) -> None:

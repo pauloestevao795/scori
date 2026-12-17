@@ -358,6 +358,13 @@ def _fetch_npm(package: str, project_root: Path | None = None) -> dict[str, Any]
         for ver, vdata in (data.get("versions") or {}).items()
         if (vdata or {}).get("deprecated")
     ]
+    license_raw = data.get("license")
+    license_field: str | None = license_raw if isinstance(license_raw, str) else None
+    if not license_field and isinstance(data.get("licenses"), list):
+        legacy = data["licenses"]
+        if legacy and isinstance(legacy[0], dict):
+            legacy_type = legacy[0].get("type")
+            license_field = legacy_type if isinstance(legacy_type, str) else None
     payload: dict[str, Any] = {
         "npm": {
             "name": data.get("name"),
@@ -365,6 +372,7 @@ def _fetch_npm(package: str, project_root: Path | None = None) -> dict[str, Any]
             "time": data.get("time"),
             "repository": data.get("repository"),
             "deprecated_versions": deprecated_versions,
+            "license": license_field,
         },
         "releases": releases,
         "changelog": changelog,
@@ -426,6 +434,8 @@ def compute_npm(
             cve_latest=-1,
             cwe_ids=[],
             scorecard_score=None,
+            license=None,
+            license_incompatible=None,
         )
 
     npm: dict[str, Any] = data["npm"]
@@ -486,4 +496,6 @@ def compute_npm(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=scorecard_score,
+        license=npm.get("license"),
+        license_incompatible=None,
     )

@@ -225,6 +225,60 @@ def _fetch_dart(package: str) -> dict[str, Any]:
     return payload
 
 
+def _dart_license_cache_path(package: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", package)
+    return CACHE_DIR / f"dart_license_{safe}.json"
+
+
+def _dart_license_cache_read(package: str) -> dict[str, Any] | None:
+    path = _dart_license_cache_path(package)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _dart_license_cache_write(package: str, payload: dict[str, Any]) -> None:
+    path = _dart_license_cache_path(package)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+_DART_LICENSE_TAG_RE = re.compile(r"^license:(.+)$")
+
+
+def _fetch_dart_license(package: str) -> str | None:
+    """pub.dev's package metadata endpoint carries no license field at all
+    (confirmed live), but its separate /score endpoint runs its own license
+    detector over the package's LICENSE file and exposes the result as a
+    `license:<spdx-id-lowercase>` entry in its `tags` array — the only
+    place pub.dev actually surfaces this. A package pub.dev's scorer
+    hasn't analyzed yet (or that has no LICENSE file) has no such tag."""
+    cached = _dart_license_cache_read(package)
+    if cached is not None:
+        cached_id = cached.get("license_id")
+        return str(cached_id) if cached_id else None
+
+    license_id: str | None = None
+    try:
+        r = requests.get(f"https://pub.dev/api/packages/{package}/score", timeout=10)
+        if r.ok:
+            for tag in r.json().get("tags") or []:
+                m = _DART_LICENSE_TAG_RE.match(str(tag))
+                if m:
+                    license_id = m.group(1).strip().upper() or None
+                    break
+    except (requests.RequestException, ValueError):
+        return None
+    _dart_license_cache_write(package, {"license_id": license_id})
+    return license_id
+
+
 def _dart_months_outdated(published: str) -> float:
     if not published:
         return 0.0
@@ -301,4 +355,6 @@ def compute_dart(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=_fetch_dart_license(dep["name"]),
+        license_incompatible=None,
     )

@@ -188,6 +188,30 @@ def test_compute_php_basic(
 @patch("scori.php._fetch_fophp_advisories")
 @patch("scori.php._fetch_osv_raw")
 @patch("scori.php._fetch_php")
+def test_compute_php_includes_license(
+    mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
+) -> None:
+    mock_osv_raw.return_value = []
+    mock_fophp.return_value = []
+    mock_fetch.return_value = {
+        "package": "monolog/monolog",
+        "latest_version": "2.9.1",
+        "published_by_version": {},
+        "license_by_version": {"2.0.0": "MIT"},
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(
+        name="monolog/monolog", version_spec="2.0.0", source_file="composer.json"
+    )
+    result = compute_php(dep, project_root=tmp_path)
+    assert result["license"] == "MIT"
+
+
+@patch("scori.php._fetch_fophp_advisories")
+@patch("scori.php._fetch_osv_raw")
+@patch("scori.php._fetch_php")
 def test_compute_php_up_to_date(
     mock_fetch: Any, mock_osv_raw: Any, mock_fophp: Any, tmp_path: Path
 ) -> None:

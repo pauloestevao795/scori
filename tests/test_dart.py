@@ -175,8 +175,11 @@ def test_scan_dart_empty_project(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_basic(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_basic(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("http", "1.0.0", "Pub")] = (0, 0, [])
     _osv_cache[("http", "1.1.0", "Pub")] = (0, 0, [])
@@ -185,6 +188,7 @@ def test_compute_dart_basic(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "1.1.0",
         "published_by_version": {},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -197,8 +201,11 @@ def test_compute_dart_basic(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["yanked"] is False
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_up_to_date(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("provider", "6.0.5", "Pub")] = (0, 0, [])
     mock_fetch.return_value = {
@@ -206,6 +213,7 @@ def test_compute_dart_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "6.0.5",
         "published_by_version": {},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -216,8 +224,11 @@ def test_compute_dart_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["score"] == 0
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_with_cves(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("vuln_pkg", "1.0.0", "Pub")] = (2, 3, ["CWE-79"])
     _osv_cache[("vuln_pkg", "1.1.0", "Pub")] = (0, 0, [])
@@ -226,6 +237,7 @@ def test_compute_dart_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "1.1.0",
         "published_by_version": {},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -238,8 +250,11 @@ def test_compute_dart_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["cwe_ids"] == ["CWE-79"]
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_unresolved_version(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_unresolved_version(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("foo", "1.0.0", "Pub")] = (0, 0, [])
     mock_fetch.return_value = {
@@ -247,6 +262,7 @@ def test_compute_dart_unresolved_version(mock_fetch: Any, tmp_path: Path) -> Non
         "latest_version": "1.0.0",
         "published_by_version": {},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -256,14 +272,18 @@ def test_compute_dart_unresolved_version(mock_fetch: Any, tmp_path: Path) -> Non
     assert result["cve_current"] == -1
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_prefers_lockfile_version(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     (tmp_path / "pubspec.lock").write_text(_PUBSPEC_LOCK)
     mock_fetch.return_value = {
         "package": "http",
         "latest_version": "1.1.0",
         "published_by_version": {},
     }
+    mock_license.return_value = None
     _osv_cache.clear()
     _osv_cache[("http", "1.1.0", "Pub")] = (0, 0, [])
 
@@ -274,8 +294,11 @@ def test_compute_dart_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) 
     assert result["current_version"] == "1.1.0"
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
-def test_compute_dart_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_dart_transitive_pts(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("foo", "1.0.0", "Pub")] = (0, 0, [])
     _osv_cache[("foo", "2.0.0", "Pub")] = (0, 0, [])
@@ -284,6 +307,7 @@ def test_compute_dart_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "2.0.0",
         "published_by_version": {},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -293,9 +317,10 @@ def test_compute_dart_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["transitive_affected"] == 3
 
 
+@patch("scori.dart._fetch_dart_license")
 @patch("scori.dart._fetch_dart")
 def test_compute_dart_retracted_version_is_yanked(
-    mock_fetch: Any, tmp_path: Path
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("foo", "1.0.0", "Pub")] = (0, 0, [])
@@ -305,9 +330,32 @@ def test_compute_dart_retracted_version_is_yanked(
         "published_by_version": {},
         "retracted_by_version": {"1.0.0": True},
     }
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
     dep = Dependency(name="foo", version_spec="1.0.0", source_file="pubspec.yaml")
     result = compute_dart(dep, project_root=tmp_path)
     assert result["yanked"] is True
+
+
+@patch("scori.dart._fetch_dart_license")
+@patch("scori.dart._fetch_dart")
+def test_compute_dart_includes_license(
+    mock_fetch: Any, mock_license: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("http", "1.1.0", "Pub")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "package": "http",
+        "latest_version": "1.1.0",
+        "published_by_version": {},
+    }
+    mock_license.return_value = "BSD-3-CLAUSE"
+
+    from scori._types import Dependency
+
+    dep = Dependency(name="http", version_spec="1.1.0", source_file="pubspec.yaml")
+    result = compute_dart(dep, project_root=tmp_path)
+    assert result["license"] == "BSD-3-CLAUSE"
+    mock_license.assert_called_once_with("http")

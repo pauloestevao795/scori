@@ -577,6 +577,34 @@ v2.5.0. A project Scorecard has never scanned caches its `null` result like
 any other fact; a network error doesn't get cached, since that's transient,
 not a fact about the project.
 
+**v2.8.0 — license compliance signal.** The first of the three ideas
+promoted from "Other ideas" below. Every result now carries a `license`
+field (the raw identifier/expression reported by the dependency's own
+registry) and a `license_incompatible` field, shown as a new "License"
+column and populated as a proper CycloneDX `licenses` entry in SBOM
+output. Deliberately **not** folded into the 0-100 friction score, same
+principle as Scorecard: license fit is a different question from update
+risk. The default policy flags only a `copyleft` dependency (GPL/AGPL)
+pulled into a `permissive` project — `weak-copyleft` (LGPL/MPL/EPL) is
+never flagged, since a false positive there would be worse than staying
+silent about it. The scanning project's own license is read from whichever
+root manifest exists (`pyproject.toml`, `package.json`, `Cargo.toml`,
+`composer.json`, `pom.xml`), overridable via a new `.scori.toml [license]`
+section. Coverage is honest and partial, same principle as Scorecard's own
+rollout: Python, npm, Rust, Ruby, PHP, Elixir, and .NET resolve a real
+license from their own registry most of the time; Go, Swift, and GitHub
+Actions resolve it via a new shared `_fetch_github_license()` helper
+against GitHub's own License API, reusing the same owner/repo resolution
+already in place for Scorecard; Java resolves it from the dependency's own
+POM (not the parent chain, so artifacts that only declare `<licenses>` on
+a parent — several Spring Boot modules, for instance — report `null`);
+Dart has no license field in pub.dev's main package endpoint at all, but
+does expose one as a `license:<spdx-id>` tag on its separate `/score`
+endpoint; Lua has no license data anywhere in LuaRocks' aggregated
+manifest and always reports `null` — a third documented gap in that
+ecosystem, alongside its existing "no publish dates" and "no OSV
+coverage" limits.
+
 ## Other ideas (unprioritized)
 
 Smaller or more speculative ideas not in the top 10 above, worth
@@ -588,9 +616,6 @@ revisiting if one of them becomes someone's itch to scratch:
 - **Dependency graph / "blast radius" visualization** — a rendered graph
   of which direct dependencies a risky transitive package actually flows
   through, instead of just a count.
-- **License compliance signal** — flag a dependency whose license is
-  incompatible with the project's own (e.g. GPL pulled into a permissive
-  codebase), using the same registry metadata already being fetched.
 
 ## How to contribute
 

@@ -251,11 +251,17 @@ def _fetch_ruby(gem_name: str) -> dict[str, Any]:
         str(entry.get("number")): str(entry.get("created_at") or "")
         for entry in entries
     }
+    licenses_by_version = {
+        str(entry.get("number")): ", ".join(entry["licenses"])
+        for entry in entries
+        if isinstance(entry.get("licenses"), list) and entry["licenses"]
+    }
 
     payload: dict[str, Any] = {
         "gem": gem_name,
         "latest_version": str(latest_version or "0.0.0"),
         "created_by_version": created_by_version,
+        "licenses_by_version": licenses_by_version,
     }
     _ruby_cache_write(gem_name, payload)
     return payload
@@ -373,4 +379,6 @@ def compute_ruby(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=(data.get("licenses_by_version") or {}).get(current),
+        license_incompatible=None,
     )

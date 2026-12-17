@@ -554,6 +554,54 @@ def test_fetch_npm_uses_resolved_private_registry(mock_registry: Any) -> None:
         cache_path.unlink(missing_ok=True)
 
 
+def test_fetch_npm_extracts_license_field() -> None:
+    from scori.npm import _npm_cache_path
+
+    cache_path = _npm_cache_path("license-test-pkg")
+    cache_path.unlink(missing_ok=True)
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://registry.npmjs.org/license-test-pkg",
+                json={
+                    "name": "license-test-pkg",
+                    "dist-tags": {"latest": "1.0.0"},
+                    "time": {},
+                    "license": "MIT",
+                },
+                status=200,
+            )
+            result = _fetch_npm("license-test-pkg")
+        assert result["npm"]["license"] == "MIT"
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+def test_fetch_npm_legacy_licenses_array_fallback() -> None:
+    from scori.npm import _npm_cache_path
+
+    cache_path = _npm_cache_path("legacy-license-pkg")
+    cache_path.unlink(missing_ok=True)
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://registry.npmjs.org/legacy-license-pkg",
+                json={
+                    "name": "legacy-license-pkg",
+                    "dist-tags": {"latest": "1.0.0"},
+                    "time": {},
+                    "licenses": [{"type": "Apache-2.0", "url": "https://..."}],
+                },
+                status=200,
+            )
+            result = _fetch_npm("legacy-license-pkg")
+        assert result["npm"]["license"] == "Apache-2.0"
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------------------
 # OpenSSF Scorecard
 # ---------------------------------------------------------------------------
@@ -603,3 +651,25 @@ def test_compute_npm_scorecard_none_without_owner_repo(
 
     assert result["scorecard_score"] is None
     mock_scorecard.assert_not_called()
+
+
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_includes_license(mock_fetch: Any, tmp_path: Path) -> None:
+    _osv_cache.clear()
+    _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_NPM_RETURN,
+        "npm": {**_NPM_DATA, "license": "MIT"},
+    }
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/express": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["license"] == "MIT"
+    # unset until apply_license_compliance runs
+    assert result["license_incompatible"] is None

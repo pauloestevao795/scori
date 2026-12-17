@@ -28,3 +28,5 @@ class FrictionResult(TypedDict):
     cve_latest: int  # vuln count in latest version
     cwe_ids: list[str]  # CWE weakness IDs found in current version (e.g. ["CWE-79"])
     scorecard_score: float | None  # OpenSSF Scorecard 0-10 (None = not available)
+    license: str | None  # raw license identifier/expression from the registry
+    license_incompatible: bool | None  # True = flagged vs. project's own license

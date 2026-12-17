@@ -311,6 +311,54 @@ def test_compute_rust_yanked(mock_fetch: Any, tmp_path: Path) -> None:
 
 
 @patch("scori.rust._fetch_rust")
+def test_compute_rust_includes_license(mock_fetch: Any, tmp_path: Path) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "crate": {
+            "name": "serde",
+            "latest_version": "1.0.195",
+            "version_times": {},
+            "version_licenses": {"1.0.100": "MIT OR Apache-2.0", "1.0.195": "MIT"},
+            "yanked_versions": [],
+        },
+        "releases": [],
+        "changelog": "",
+    }
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+    assert result["license"] == "MIT OR Apache-2.0"
+
+
+@patch("scori.rust._fetch_rust")
+def test_compute_rust_license_falls_back_to_latest(
+    mock_fetch: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "crate": {
+            "name": "serde",
+            "latest_version": "1.0.195",
+            "version_times": {},
+            "version_licenses": {"1.0.195": "MIT"},
+            "yanked_versions": [],
+        },
+        "releases": [],
+        "changelog": "",
+    }
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+    assert result["license"] == "MIT"
+
+
+@patch("scori.rust._fetch_rust")
 def test_compute_rust_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
     _osv_cache.clear()
     _osv_cache[("openssl", "0.9.0", "crates.io")] = (3, 5, ["CWE-310"])

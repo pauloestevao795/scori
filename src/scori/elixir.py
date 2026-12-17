@@ -269,12 +269,15 @@ def _fetch_elixir(package: str) -> dict[str, Any]:
         for rel in (data.get("releases") or [])
     }
     retired_versions = sorted((data.get("retirements") or {}).keys())
+    meta_licenses = (data.get("meta") or {}).get("licenses") or []
+    license_str = ", ".join(meta_licenses) if meta_licenses else None
 
     payload: dict[str, Any] = {
         "package": package,
         "latest_version": latest_version,
         "published_by_version": published_by_version,
         "retired_versions": retired_versions,
+        "license": license_str,
     }
     _elixir_cache_write(package, payload)
     return payload
@@ -356,4 +359,6 @@ def compute_elixir(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=data.get("license"),
+        license_incompatible=None,
     )

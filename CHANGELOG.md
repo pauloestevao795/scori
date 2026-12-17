@@ -4,6 +4,55 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.8.0] - 2026-12-17
+
+### Added
+
+- **License compliance signal.** Every `FrictionResult` now carries a
+  `license` field (the raw identifier/expression reported by the
+  dependency's own registry) and a `license_incompatible` field
+  (`true`/`false` once a license resolves, `null` when scori has no
+  license data at all), shown as a new "License" column in the
+  table/markdown/HTML/rich-HTML reports, included in JSON output, and
+  populated as a proper CycloneDX `licenses` entry (`license.id` for a
+  recognized SPDX id, `license.name` for free text) in SBOM output. Like
+  `scorecard_score` in v2.7.0, **neither field is factored into the
+  0-100 friction score** — license fit is a different question from
+  update risk, and mixing the two would have silently moved every
+  existing score.
+- **Default compatibility policy**: a dependency classified `copyleft`
+  (GPL/AGPL) is flagged when the scanning project's own license
+  classifies as `permissive` (MIT/Apache/BSD/ISC/...); `weak-copyleft`
+  (LGPL/MPL/EPL) is never flagged, since dynamic linking against those is
+  generally fine and a false positive there would be worse than staying
+  silent. The project's own license is read from whichever root manifest
+  exists (`pyproject.toml`, `package.json`, `Cargo.toml`,
+  `composer.json`, `pom.xml`, in that order), overridable via a new
+  `.scori.toml` `[license]` section (`project = "..."` override,
+  `deny = [...]` for an explicit denylist regardless of category).
+- **Per-ecosystem coverage, honest where data genuinely doesn't exist**:
+  Python (PyPI trove classifiers, preferred over the unreliable
+  `info.license` field), npm, Rust (crates.io's per-version `license`),
+  Ruby (RubyGems' per-version `licenses`), PHP (Packagist's per-version
+  `license`), Elixir (Hex.pm's package-level `meta.licenses`), and
+  .NET (NuGet's catalog-entry `licenseExpression`/`licenseUrl`, one extra
+  request since the registration leaf this adapter already uses only
+  links to it) all resolve a real license most of the time. Go, Swift,
+  and GitHub Actions resolve it via a new shared `_fetch_github_license()`
+  helper against GitHub's own License API, for github.com-hosted
+  repositories — the same owner/repo resolution already used for
+  Scorecard. Java resolves it from the dependency's own POM's
+  `<licenses>` block (not the parent chain — unlike version resolution,
+  walking `<parent>` here risked attributing a dependency's license to an
+  unrelated BOM it happens to import), so artifacts that only declare
+  `<licenses>` on a parent POM (several Spring Boot modules, for example)
+  honestly report `license: null`. Dart has no license field in pub.dev's
+  package metadata endpoint at all (confirmed live) but does expose one
+  as a `license:<spdx-id>` tag on its separate `/score` endpoint. Lua has
+  no license data anywhere in LuaRocks' aggregated manifest and always
+  reports `license: null` — the third documented gap in that ecosystem,
+  alongside its existing "no publish dates" and "no OSV coverage" limits.
+
 ## [2.7.0] - 2026-12-17
 
 ### Added

@@ -35,6 +35,7 @@ from ._types import Dependency, FrictionResult
 from .config import ScoriConfig
 from .friction import compute
 from .history import compute_trends, load_history, save_snapshot
+from .license_policy import apply_license_compliance
 from .lockfile import detect_update_conflicts, load_transitive_counts
 from .manifest_edit import is_writable, line_updater_for
 from .scanner import scan
@@ -148,6 +149,21 @@ def _fmt_scorecard(score: float | None) -> str:
     return "—" if score is None else f"{score:.1f}"
 
 
+def _fmt_license(license_id: str | None, incompatible: bool | None) -> str:
+    """Raw license identifier, or "—" when scori has none for this
+    dependency; flagged with a warning marker when it looks incompatible
+    with the scanning project's own license (see license_policy.py)."""
+    if not license_id:
+        return "—"
+    return f"[red]⚠ {license_id}[/]" if incompatible else license_id
+
+
+def _fmt_license_plain(license_id: str | None, incompatible: bool | None) -> str:
+    if not license_id:
+        return "—"
+    return f"⚠ {license_id}" if incompatible else license_id
+
+
 def _format_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — friction scores")
     table.add_column("Package", overflow="fold")
@@ -158,6 +174,7 @@ def _format_table(results: list[FrictionResult]) -> None:
     table.add_column("Label")
     table.add_column("Vuln", justify="center")
     table.add_column("Scorecard", justify="right")
+    table.add_column("License")
     color_map = {
         "Low": "green",
         "Medium": "yellow",
@@ -176,6 +193,7 @@ def _format_table(results: list[FrictionResult]) -> None:
             f"[{color}]{r['label']}[/]",
             _fmt_cves(r["cve_current"], r["cve_latest"]),
             _fmt_scorecard(r["scorecard_score"]),
+            _fmt_license(r["license"], r["license_incompatible"]),
         )
     console.print(table)
 
@@ -205,8 +223,10 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
             f"exceeded threshold {threshold}:** {names}\n\n"
         )
     rows = [
-        "| Package | Current | Latest | Jump | Score | Label | Vuln | Scorecard |",
-        "|---------|---------|--------|------|------:|-------|:----:|----------:|",
+        "| Package | Current | Latest | Jump | Score | Label | Vuln | Scorecard "
+        "| License |",
+        "|---------|---------|--------|------|------:|-------|:----:|----------:"
+        "|---------|",
     ]
     for r in results:
         emoji = label_emoji.get(r["label"], "⚪")
@@ -215,7 +235,8 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
             f"| {r['name']} | {r['current_version']} | {r['latest_version']} "
             f"| {r['version_jump']} | {r['score']} "
             f"| {emoji} {r['label']} | {cve_cell} "
-            f"| {_fmt_scorecard(r['scorecard_score'])} |"
+            f"| {_fmt_scorecard(r['scorecard_score'])} "
+            f"| {_fmt_license_plain(r['license'], r['license_incompatible'])} |"
         )
     return header + "\n".join(rows)
 
@@ -226,7 +247,9 @@ def _format_html(results: list[FrictionResult]) -> str:
         f"<td>{_esc(r['latest_version'])}</td><td>{_esc(r['version_jump'])}</td>"
         f"<td>{r['score']}</td><td>{_esc(r['label'])}</td>"
         f"<td>{_esc(_fmt_cves_plain(r['cve_current'], r['cve_latest']))}</td>"
-        f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td></tr>"
+        f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td>"
+        f"<td>{_esc(_fmt_license_plain(r['license'], r['license_incompatible']))}</td>"
+        "</tr>"
         for r in results
     )
     return (
@@ -236,7 +259,7 @@ def _format_html(results: list[FrictionResult]) -> str:
         "<table border='1' cellpadding='6' cellspacing='0'>"
         "<thead><tr><th>Package</th><th>Current</th><th>Latest</th>"
         "<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th>"
-        "<th>Scorecard</th></tr></thead>"
+        "<th>Scorecard</th><th>License</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></body></html>"
     )
 
@@ -274,6 +297,7 @@ def _cmd_friction(args: argparse.Namespace) -> int:
         lang=lang,
         include_prereleases=getattr(args, "include_prereleases", False),
     )
+    apply_license_compliance(results, project_root)
 
     save_snapshot(project_root, results)
 
@@ -483,6 +507,8 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
             f'<td class="score-{lbl}">{_esc(r["label"])}</td>'
             f"<td>{_fmt_cves_html(r['cve_current'], r['cve_latest'])}</td>"
             f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td>"
+            f"<td>{_esc(_fmt_license_plain(r['license'], r['license_incompatible']))}"
+            f"</td>"
             f"<td>{_esc(r['recommendation'])}</td>"
             f"</tr>\n"
         )
@@ -504,7 +530,7 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
 <thead><tr>
 <th>Package</th><th>Current</th><th>Latest</th>
 <th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th><th>Scorecard</th>
-<th>Recommendation</th>
+<th>License</th><th>Recommendation</th>
 </tr></thead>
 <tbody>{rows}</tbody>
 </table>
@@ -522,6 +548,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
     project_root = Path(args.path)
     results = _compute_all(deps, project_root, lang="auto")
+    apply_license_compliance(results, project_root)
     results.sort(key=lambda r: r["score"], reverse=True)
 
     if args.format == "json":

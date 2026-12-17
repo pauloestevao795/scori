@@ -2,7 +2,9 @@ from scori._types import FrictionResult
 from scori.sbom import _purl, to_cyclonedx
 
 
-def _result(name: str, score: int = 20, label: str = "Low") -> FrictionResult:
+def _result(
+    name: str, score: int = 20, label: str = "Low", license: str | None = None
+) -> FrictionResult:
     return FrictionResult(
         name=name,
         current_version="1.0.0",
@@ -18,6 +20,9 @@ def _result(name: str, score: int = 20, label: str = "Low") -> FrictionResult:
         cve_current=0,
         cve_latest=0,
         cwe_ids=[],
+        scorecard_score=None,
+        license=license,
+        license_incompatible=None,
     )
 
 
@@ -75,3 +80,20 @@ def test_to_cyclonedx_metadata_tool() -> None:
     bom = to_cyclonedx([_result("requests")])
     tools = bom["metadata"]["tools"]
     assert any(t["name"] == "scori" for t in tools)
+
+
+def test_to_cyclonedx_known_spdx_license_uses_id() -> None:
+    bom = to_cyclonedx([_result("requests", license="MIT")])
+    licenses = bom["components"][0]["licenses"]
+    assert licenses == [{"license": {"id": "MIT"}}]
+
+
+def test_to_cyclonedx_free_text_license_uses_name() -> None:
+    bom = to_cyclonedx([_result("requests", license="https://licenses.nuget.org/MIT")])
+    licenses = bom["components"][0]["licenses"]
+    assert licenses == [{"license": {"name": "https://licenses.nuget.org/MIT"}}]
+
+
+def test_to_cyclonedx_no_license_omits_field() -> None:
+    bom = to_cyclonedx([_result("requests", license=None)])
+    assert "licenses" not in bom["components"][0]

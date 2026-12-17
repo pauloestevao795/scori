@@ -27,6 +27,8 @@ def _result(**overrides: object) -> FrictionResult:
         "cve_latest": 0,
         "cwe_ids": [],
         "scorecard_score": None,
+        "license": None,
+        "license_incompatible": None,
     }
     base.update(overrides)  # type: ignore[typeddict-item]
     return base
@@ -92,3 +94,36 @@ def test_build_rich_html_includes_scorecard_column() -> None:
     out = _build_rich_html(results, path=".")
     assert "<th>Scorecard</th>" in out
     assert "<td>8.4</td>" in out
+
+
+def test_format_html_includes_license_column() -> None:
+    results = [_result(license="MIT")]
+    out = _format_html(results)
+    assert "<th>License</th>" in out
+    assert "<td>MIT</td>" in out
+
+
+def test_format_html_license_none_shows_placeholder() -> None:
+    results = [_result(license=None)]
+    out = _format_html(results)
+    assert "<td>—</td>" in out
+
+
+def test_format_html_flags_incompatible_license() -> None:
+    results = [_result(license="GPL-3.0-only", license_incompatible=True)]
+    out = _format_html(results)
+    assert "⚠ GPL-3.0-only" in out
+
+
+def test_build_rich_html_includes_license_column() -> None:
+    results = [_result(license="Apache-2.0")]
+    out = _build_rich_html(results, path=".")
+    assert "<th>License</th>" in out
+    assert "<td>Apache-2.0</td>" in out
+
+
+def test_format_html_escapes_malicious_license() -> None:
+    results = [_result(license=_XSS_PAYLOAD)]
+    out = _format_html(results)
+    assert _XSS_PAYLOAD not in out
+    assert "&lt;script&gt;" in out

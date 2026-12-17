@@ -9,12 +9,15 @@ from scori.friction import (
     _CWE_TO_OWASP,
     _current_version_from_spec,
     _cvss_weight,
+    _fetch_github_license,
     _fetch_osv,
     _fetch_osv_count,
     _fetch_scorecard_score,
+    _github_license_cache_path,
     _label,
     _osv_cache,
     _osv_raw_cache,
+    _pypi_license,
     _scan_breaking,
     _scorecard_cache_path,
     _venv_version,
@@ -150,6 +153,98 @@ def test_compute_scorecard_none_without_owner_repo(
     result = compute(dep, project_root=tmp_path)
     assert result["scorecard_score"] is None
     mock_scorecard.assert_not_called()
+
+
+@patch("scori.friction._fetch_github_license")
+@patch("scori.friction._gather")
+def test_compute_includes_license(
+    mock_gather: Any, mock_license: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("requests", "2.28.0", "PyPI")] = (0, 0, [])
+    _osv_cache[("requests", "2.31.0", "PyPI")] = (0, 0, [])
+    mock_gather.return_value = {
+        "pypi": {
+            "info": {
+                "version": "2.31.0",
+                "classifiers": ["License :: OSI Approved :: Apache Software License"],
+            }
+        },
+        "releases": [],
+        "changelog": "",
+    }
+    dep = Dependency(
+        name="requests", version_spec="==2.28.0", source_file="requirements.txt"
+    )
+    result = compute(dep, project_root=tmp_path)
+    assert result["license"] == "Apache Software License"
+    assert result["license_incompatible"] is None
+
+
+def test_pypi_license_prefers_classifier_over_license_field() -> None:
+    pypi = {
+        "info": {
+            "license": "some messy free text blob",
+            "classifiers": ["License :: OSI Approved :: MIT License"],
+        }
+    }
+    assert _pypi_license(pypi) == "MIT License"
+
+
+def test_pypi_license_falls_back_to_license_field() -> None:
+    pypi = {"info": {"license": "MIT", "classifiers": []}}
+    assert _pypi_license(pypi) == "MIT"
+
+
+def test_pypi_license_skips_generic_osi_approved_classifier() -> None:
+    pypi = {"info": {"license": "", "classifiers": ["License :: OSI Approved"]}}
+    assert _pypi_license(pypi) is None
+
+
+def test_pypi_license_none_when_nothing_available() -> None:
+    assert _pypi_license({"info": {}}) is None
+
+
+def test_fetch_github_license_parses_spdx_id() -> None:
+    cache_path = _github_license_cache_path("scori-test/sentinel-license")
+    cache_path.unlink(missing_ok=True)
+    with rsps.RequestsMock() as rsp:
+        rsp.add(
+            rsps.GET,
+            "https://api.github.com/repos/scori-test/sentinel-license/license",
+            json={"license": {"spdx_id": "MIT"}},
+            status=200,
+        )
+        assert _fetch_github_license("scori-test", "sentinel-license") == "MIT"
+    cache_path.unlink(missing_ok=True)
+
+
+def test_fetch_github_license_404_caches_none() -> None:
+    cache_path = _github_license_cache_path("scori-test/sentinel-no-license")
+    cache_path.unlink(missing_ok=True)
+    with rsps.RequestsMock() as rsp:
+        rsp.add(
+            rsps.GET,
+            "https://api.github.com/repos/scori-test/sentinel-no-license/license",
+            status=404,
+        )
+        assert _fetch_github_license("scori-test", "sentinel-no-license") is None
+    assert cache_path.exists()
+    cache_path.unlink(missing_ok=True)
+
+
+def test_fetch_github_license_noassertion_is_none() -> None:
+    cache_path = _github_license_cache_path("scori-test/sentinel-noassertion")
+    cache_path.unlink(missing_ok=True)
+    with rsps.RequestsMock() as rsp:
+        rsp.add(
+            rsps.GET,
+            "https://api.github.com/repos/scori-test/sentinel-noassertion/license",
+            json={"license": {"spdx_id": "NOASSERTION"}},
+            status=200,
+        )
+        assert _fetch_github_license("scori-test", "sentinel-noassertion") is None
+    cache_path.unlink(missing_ok=True)
 
 
 def test_current_version_from_spec() -> None:

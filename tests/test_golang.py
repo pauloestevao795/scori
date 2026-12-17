@@ -358,6 +358,61 @@ def test_compute_go_transitive_pts(
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.golang._fetch_github_license")
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_includes_license(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    mock_license: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("github.com/gin-gonic/gin", "1.8.0", "Go")] = (0, 0, [])
+    _osv_cache[("github.com/gin-gonic/gin", "1.9.1", "Go")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_GO_RETURN,
+        "owner_repo": ("gin-gonic", "gin"),
+    }
+    mock_vtime.return_value = ""
+    mock_license.return_value = "MIT"
+
+    from scori._types import Dependency
+    dep = Dependency(
+        name="github.com/gin-gonic/gin",
+        version_spec="v1.8.0",
+        source_file="go.mod",
+    )
+    result = compute_go(dep, project_root=tmp_path)
+
+    assert result["license"] == "MIT"
+    mock_license.assert_called_once_with("gin-gonic", "gin")
+
+
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_license_none_without_owner_repo(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("example.com/lib", "1.0.0", "Go")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "go": {"module": "example.com/lib", "latest_version": "1.0.0"},
+        "releases": [],
+        "changelog": "",
+        "owner_repo": None,
+    }
+    mock_vtime.return_value = ""
+
+    from scori._types import Dependency
+    dep = Dependency(name="example.com/lib", version_spec="1.0.0", source_file="go.mod")
+    result = compute_go(dep, project_root=tmp_path)
+    assert result["license"] is None
+
+
+@patch("scori.golang._fetch_github_license")
 @patch("scori.golang._fetch_scorecard_score")
 @patch("scori.golang._go_version_time")
 @patch("scori.golang._fetch_go")
@@ -365,6 +420,7 @@ def test_compute_go_includes_scorecard_score(
     mock_fetch: Any,
     mock_vtime: Any,
     mock_scorecard: Any,
+    mock_license: Any,
     tmp_path: Path,
 ) -> None:
     _osv_cache.clear()
@@ -376,6 +432,7 @@ def test_compute_go_includes_scorecard_score(
     }
     mock_vtime.return_value = ""
     mock_scorecard.return_value = 9.3
+    mock_license.return_value = None
 
     from scori._types import Dependency
     dep = Dependency(

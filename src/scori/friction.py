@@ -380,6 +380,94 @@ def _fetch_scorecard_score(owner: str, repo: str) -> float | None:
     return score_val
 
 
+_GITHUB_LICENSE_API_BASE = "https://api.github.com/repos"
+
+# Matches a PyPI trove classifier's license suffix, e.g. "License :: OSI
+# Approved :: MIT License" -> "MIT License".
+_PYPI_LICENSE_CLASSIFIER_RE = re.compile(r"^License :: (?:OSI Approved :: )?(.+)$")
+_PYPI_LICENSE_CLASSIFIER_SKIP = {"OSI Approved", "Other/Proprietary License"}
+
+
+def _pypi_license(pypi: dict[str, Any]) -> str | None:
+    """Return a license identifier for a PyPI package.
+
+    PyPI's own `info.license` field is notoriously unreliable (often empty,
+    or a full license *text* dump rather than an identifier), so a trove
+    classifier is preferred whenever one is present. Reflects whichever
+    version PyPI's project JSON currently considers "latest" — not a
+    per-version lookup, since trove classifiers aren't exposed per release.
+    """
+    info = pypi.get("info") or {}
+    for classifier in info.get("classifiers") or []:
+        m = _PYPI_LICENSE_CLASSIFIER_RE.match(str(classifier))
+        if m:
+            label = m.group(1).strip()
+            if label and label not in _PYPI_LICENSE_CLASSIFIER_SKIP:
+                return label
+    raw = str(info.get("license") or "").strip()
+    return raw or None
+
+
+def _github_license_cache_path(owner_repo: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", owner_repo.lower())
+    return CACHE_DIR / f"ghlicense_{safe}.json"
+
+
+def _github_license_cache_read(owner_repo: str) -> dict[str, Any] | None:
+    path = _github_license_cache_path(owner_repo)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _github_license_cache_write(owner_repo: str, payload: dict[str, Any]) -> None:
+    path = _github_license_cache_path(owner_repo)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def _fetch_github_license(owner: str, repo: str) -> str | None:
+    """Return the SPDX id GitHub's own license detector picked for a
+    github.com-hosted repository, or None when GitHub hasn't detected one
+    (no LICENSE file, or an unrecognized license text — not an error) or
+    the API is unreachable. Shared by every ecosystem that already
+    resolves a GitHub owner/repo for breaking-signal or Scorecard lookups
+    (Go, Swift, GitHub Actions) rather than each adapter re-implementing
+    its own fetch+cache."""
+    owner_repo = f"{owner}/{repo}"
+    cached = _github_license_cache_read(owner_repo)
+    if cached is not None:
+        spdx_id = cached.get("spdx_id")
+        return str(spdx_id) if spdx_id else None
+
+    try:
+        r = requests.get(
+            f"{_GITHUB_LICENSE_API_BASE}/{owner}/{repo}/license",
+            headers=_gh_headers(),
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
+    if r.status_code == 404:
+        _github_license_cache_write(owner_repo, {"spdx_id": None})
+        return None
+    if not r.ok:
+        return None
+    try:
+        spdx_id = (r.json().get("license") or {}).get("spdx_id")
+    except ValueError:
+        return None
+    spdx_id = str(spdx_id) if spdx_id and spdx_id != "NOASSERTION" else None
+    _github_license_cache_write(owner_repo, {"spdx_id": spdx_id})
+    return spdx_id
+
+
 def _extract_owner_repo(pypi: dict[str, Any]) -> tuple[str, str] | None:
     urls = (pypi.get("info") or {}).get("project_urls") or {}
     for value in urls.values():
@@ -624,6 +712,8 @@ def compute(
             cve_latest=-1,
             cwe_ids=[],
             scorecard_score=None,
+            license=None,
+            license_incompatible=None,
         )
 
     pypi: dict[str, Any] = data["pypi"]
@@ -696,4 +786,6 @@ def compute(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=scorecard_score,
+        license=_pypi_license(pypi),
+        license_incompatible=None,
     )

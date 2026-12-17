@@ -141,15 +141,16 @@ scori friction --path .   # every supported ecosystem, one table
 ### Example output
 
 ```text
-                             scori — friction scores
-┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬────────────┐
-│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard  │
-├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼────────────┤
-│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1     │
-│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8     │
-│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —      │
-│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3     │
-└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴────────────┘
+                                  scori — friction scores
+┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬───────────┬────────────────┐
+│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard │ License        │
+├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼───────────┼────────────────┤
+│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1    │ BSD-3-Clause   │
+│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8    │ MIT            │
+│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —     │ Apache-2.0     │
+│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3    │ Apache-2.0     │
+│ gpl-lib      │ 1.0.0   │ 1.2.0   │ minor │  25   │ Low      │    —    │     —     │ ⚠ GPL-3.0-only │
+└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴───────────┴────────────────┘
 ```
 
 The **Vuln** column shows known vulnerabilities in your current version and whether they are fixed in the latest release:
@@ -159,6 +160,8 @@ The **Vuln** column shows known vulnerabilities in your current version and whet
 - `—` — no known vulnerabilities in either version
 
 The **Scorecard** column shows the project's [OpenSSF Scorecard](https://securityscorecards.dev) health score (0–10, higher is better) — purely informational, not folded into the friction score itself. `—` means scori couldn't resolve a GitHub repository for this dependency, or Scorecard has never scanned it; see [How it works](#how-it-works) for which ecosystems this is currently wired up for.
+
+The **License** column shows the dependency's license as reported by its own registry — also purely informational, never folded into the friction score. A `⚠` marker flags a dependency whose license looks incompatible with the scanning project's own license (by default: a copyleft dependency — GPL/AGPL — pulled into a permissive project); `—` means scori has no license data for this dependency. See [License compliance](#license-compliance) for the full policy and how to configure it.
 
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
@@ -194,23 +197,25 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 
 | Source | Data |
 | --- | --- |
-| `https://pypi.org/pypi/{pkg}/json` | Latest version, release dates, yanked status |
-| `https://registry.npmjs.org/{pkg}` | Latest version, publish dates, deprecated status |
+| `https://pypi.org/pypi/{pkg}/json` | Latest version, release dates, yanked status, license (trove classifier preferred over the unreliable `info.license` field) |
+| `https://registry.npmjs.org/{pkg}` | Latest version, publish dates, deprecated status, license |
 | `https://proxy.golang.org/{module}/@latest` | Latest Go module version and publish time |
 | `https://proxy.golang.org/{module}/@v/{version}.info` | Per-version publish timestamp for Go |
-| `https://crates.io/api/v1/crates/{name}` | Latest version, publish dates, yanked status for Rust |
+| `https://crates.io/api/v1/crates/{name}` | Latest version, publish dates, yanked status, license for Rust |
 | `https://search.maven.org/solrsearch/select` | Latest version and publish timestamp for Java (Maven Central) |
-| `https://repo1.maven.org/maven2/…/{artifact}-{version}.pom` | Parent POM / `dependencyManagement` BOM resolution for Maven dependencies that omit an explicit `<version>` |
+| `https://repo1.maven.org/maven2/…/{artifact}-{version}.pom` | Parent POM / `dependencyManagement` BOM resolution for Maven dependencies that omit an explicit `<version>`, and the dependency's own `<licenses>` block |
 | `https://api.nuget.org/v3-flatcontainer/{id}/index.json` | All published versions for a NuGet package |
-| `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp and `listed` (unlisted = yanked) for NuGet |
-| `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates for a gem |
+| `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp and `listed` (unlisted = yanked) for NuGet; links to the catalog entry fetched for `licenseExpression`/`licenseUrl` |
+| `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates + per-version `licenses` for a gem |
 | `https://rubygems.org/api/v2/rubygems/{gem}/versions/{version}.json` | Per-version `yanked` status for RubyGems, queried only when a version is missing from the bulk list above |
-| `https://repo.packagist.org/p2/{vendor}/{package}.json` | All published versions + publish dates + package-level `abandoned` status for a Packagist package |
+| `https://repo.packagist.org/p2/{vendor}/{package}.json` | All published versions + publish dates + per-version `license` + package-level `abandoned` status for a Packagist package |
 | `https://pub.dev/api/packages/{package}` | All published versions + publish dates + per-version `retracted` status for a pub.dev package |
+| `https://pub.dev/api/packages/{package}/score` | pub.dev's own detected `license:<spdx-id>` tag (the package metadata endpoint above carries no license field) |
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection, and latest-version data for github.com-hosted Swift packages |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
-| `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements for a Hex.pm package |
-| `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates) |
+| `https://api.github.com/repos/{owner}/{repo}/license` | GitHub's own detected license (SPDX id) for a github.com-hosted dependency — Go, Swift, and GitHub Actions |
+| `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements + package-level `meta.licenses` for a Hex.pm package |
+| `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates, no license data) |
 | `https://api.github.com/repos/{owner}/{repo}/commits/{ref}` | Resolves a SHA/branch-pinned GitHub Action ref to its commit date |
 | `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks coverage) |
 | `https://api.securityscorecards.dev/projects/github.com/{owner}/{repo}` | OpenSSF Scorecard health score (0–10), shown as the **Scorecard** column — informational only, never part of the friction score |
@@ -222,6 +227,20 @@ Resolving a GitHub `owner/repo` for the Scorecard lookup only works for ecosyste
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
 A coordinate/package that only exists in a private registry is not resolvable from the public sources above — see [Private registries](#private-registries) for how to point scori at an internal Maven or npm registry instead.
+
+### License compliance
+
+Every dependency carries a `license` field (the raw identifier/expression reported by its own registry) and a `license_incompatible` field — `true`/`false` once a license resolves, `null` when scori has no license data for that dependency at all. Neither is folded into the 0–100 friction score: license fit is a different question from update risk.
+
+The default policy flags only a **copyleft** dependency (GPL/AGPL) pulled into a **permissive** project (MIT/Apache/BSD/ISC/...). Weak-copyleft (LGPL, MPL, EPL) is never flagged — dynamic linking against those is generally fine, and inventing a false positive there would be worse than staying silent. The project's own license is read from whichever root manifest exists (`pyproject.toml`, `package.json`, `Cargo.toml`, `composer.json`, `pom.xml`, in that order) unless overridden in `.scori.toml`:
+
+```toml
+[license]
+project = "MIT"                        # override auto-detection
+deny = ["GPL-3.0-only", "AGPL-3.0-only"]  # always flag these, regardless of category
+```
+
+Per-ecosystem license coverage is honest and partial, same principle as the Scorecard column: Python, npm, Rust, Ruby, PHP, Dart (via pub.dev's `/score` tags), Elixir, and NuGet (via the catalog entry's `licenseExpression`/`licenseUrl`) all resolve a real license most of the time; Go, Swift, and GitHub Actions resolve it from GitHub's own license detector for github.com-hosted repositories; Java resolves it from the dependency's own POM (not the parent chain, so artifacts that only declare `<licenses>` on a parent — Spring Boot's own modules, for instance — report `license: null`); Lua/LuaRocks has no license data at all in its aggregated manifest and always reports `license: null`.
 
 ### Version resolution
 
@@ -361,7 +380,7 @@ print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`.
 
 ---
 
@@ -429,7 +448,13 @@ threshold = 60            # explicit threshold overrides profile default
 
 [ignore]
 packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all ecosystems)
+
+[license]
+project = "MIT"                          # override auto-detection of this project's own license
+deny = ["GPL-3.0-only", "AGPL-3.0-only"]  # always flag these dependency licenses as incompatible
 ```
+
+See [License compliance](#license-compliance) for the default policy these settings customize.
 
 ### Private registries
 

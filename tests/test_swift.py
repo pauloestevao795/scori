@@ -210,10 +210,11 @@ def test_scan_swift_empty_project(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_basic(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     url = "https://github.com/apple/swift-log.git"
     _osv_cache.clear()
@@ -225,6 +226,7 @@ def test_compute_swift_basic(
         "published_by_version": {},
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -238,10 +240,37 @@ def test_compute_swift_basic(
     assert result["yanked"] is False
 
 
+@patch("scori.swift._fetch_github_license")
+@patch("scori.swift._fetch_scorecard_score")
+@patch("scori.swift._fetch_swift")
+def test_compute_swift_includes_license(
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
+) -> None:
+    url = "https://github.com/apple/swift-log.git"
+    _osv_cache.clear()
+    _osv_cache[(url, "1.0.0", "SwiftURL")] = (0, 0, [])
+    _osv_cache[(url, "1.5.0", "SwiftURL")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "url": url,
+        "latest_version": "1.5.0",
+        "published_by_version": {},
+    }
+    mock_scorecard.return_value = None
+    mock_license.return_value = "Apache-2.0"
+
+    from scori._types import Dependency
+
+    dep = Dependency(name=url, version_spec="1.0.0", source_file="Package.swift")
+    result = compute_swift(dep, project_root=tmp_path)
+    assert result["license"] == "Apache-2.0"
+    mock_license.assert_called_once_with("apple", "swift-log")
+
+
+@patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_up_to_date(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     url = "https://github.com/vapor/vapor.git"
     _osv_cache.clear()
@@ -252,6 +281,7 @@ def test_compute_swift_up_to_date(
         "published_by_version": {},
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -285,10 +315,11 @@ def test_compute_swift_unresolvable_latest(
     assert result["score"] == 0
 
 
+@patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_with_cves(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     url = "https://github.com/foo/vuln.git"
     _osv_cache.clear()
@@ -300,6 +331,7 @@ def test_compute_swift_with_cves(
         "published_by_version": {},
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -310,10 +342,11 @@ def test_compute_swift_with_cves(
     assert result["cwe_ids"] == ["CWE-79"]
 
 
+@patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_prefers_resolved_version(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     (tmp_path / "Package.resolved").write_text(_PACKAGE_RESOLVED_V2)
     url = "https://github.com/apple/swift-log.git"
@@ -323,6 +356,7 @@ def test_compute_swift_prefers_resolved_version(
         "published_by_version": {},
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
     _osv_cache.clear()
     _osv_cache[(url, "1.5.3", "SwiftURL")] = (0, 0, [])
 
@@ -333,10 +367,11 @@ def test_compute_swift_prefers_resolved_version(
     assert result["current_version"] == "1.5.3"
 
 
+@patch("scori.swift._fetch_github_license")
 @patch("scori.swift._fetch_scorecard_score")
 @patch("scori.swift._fetch_swift")
 def test_compute_swift_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     url = "https://github.com/apple/swift-log.git"
     _osv_cache.clear()
@@ -347,6 +382,7 @@ def test_compute_swift_includes_scorecard_score(
         "published_by_version": {},
     }
     mock_scorecard.return_value = 7.2
+    mock_license.return_value = None
 
     from scori._types import Dependency
 

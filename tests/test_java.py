@@ -308,10 +308,11 @@ def test_numeric_core_no_leading_digits() -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.java._java_license")
 @patch("scori.java._java_version_timestamp")
 @patch("scori.java._fetch_java")
 def test_compute_java_classifies_jump_despite_qualifier(
-    mock_fetch: Any, mock_ts: Any, tmp_path: Path
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     """Maven qualifiers like '-jre' must not defeat major/minor/patch jump
     classification (previously fell back to 'unknown', 0 pts)."""
@@ -324,6 +325,7 @@ def test_compute_java_classifies_jump_despite_qualifier(
         "latest_timestamp": 0,
     }
     mock_ts.return_value = 0
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -337,16 +339,18 @@ def test_compute_java_classifies_jump_despite_qualifier(
     assert result["score"] >= 50
 
 
+@patch("scori.java._java_license")
 @patch("scori.java._java_version_timestamp")
 @patch("scori.java._fetch_java")
 def test_compute_java_basic(
-    mock_fetch: Any, mock_ts: Any, tmp_path: Path
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("com.google.guava:guava", "31.1-jre", "Maven")] = (0, 0, [])
     _osv_cache[("com.google.guava:guava", "32.1.3-jre", "Maven")] = (0, 0, [])
     mock_fetch.return_value = _FETCH_JAVA_RETURN
     mock_ts.return_value = 0
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -363,10 +367,11 @@ def test_compute_java_basic(
     assert result["breaking_signals"] == []
 
 
+@patch("scori.java._java_license")
 @patch("scori.java._java_version_timestamp")
 @patch("scori.java._fetch_java")
 def test_compute_java_up_to_date(
-    mock_fetch: Any, mock_ts: Any, tmp_path: Path
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("junit:junit", "4.13.2", "Maven")] = (0, 0, [])
@@ -376,6 +381,7 @@ def test_compute_java_up_to_date(
         "latest_timestamp": 0,
     }
     mock_ts.return_value = 0
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -385,10 +391,11 @@ def test_compute_java_up_to_date(
     assert result["score"] == 0
 
 
+@patch("scori.java._java_license")
 @patch("scori.java._java_version_timestamp")
 @patch("scori.java._fetch_java")
 def test_compute_java_with_cves(
-    mock_fetch: Any, mock_ts: Any, tmp_path: Path
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("com.example:vuln", "1.0.0", "Maven")] = (2, 3, ["CWE-79"])
@@ -399,6 +406,7 @@ def test_compute_java_with_cves(
         "latest_timestamp": 0,
     }
     mock_ts.return_value = 0
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -475,10 +483,11 @@ def test_compute_java_private_package_unresolved_latest(
     assert "registry" in result["recommendation"].lower()
 
 
+@patch("scori.java._java_license")
 @patch("scori.java._java_version_timestamp")
 @patch("scori.java._fetch_java")
 def test_compute_java_transitive_pts(
-    mock_fetch: Any, mock_ts: Any, tmp_path: Path
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("com.example:foo", "1.0.0", "Maven")] = (0, 0, [])
@@ -489,6 +498,7 @@ def test_compute_java_transitive_pts(
         "latest_timestamp": 0,
     }
     mock_ts.return_value = 0
+    mock_license.return_value = None
 
     from scori._types import Dependency
 
@@ -508,6 +518,7 @@ def test_compute_java_prefers_gradle_lockfile(tmp_path: Path) -> None:
     with (
         patch("scori.java._fetch_java", return_value=_FETCH_JAVA_RETURN),
         patch("scori.java._java_version_timestamp", return_value=0),
+        patch("scori.java._java_license", return_value=None),
     ):
         _osv_cache.clear()
         _osv_cache[("com.google.guava:guava", "30.0-jre", "Maven")] = (0, 0, [])
@@ -522,6 +533,32 @@ def test_compute_java_prefers_gradle_lockfile(tmp_path: Path) -> None:
         )
         result = compute_java(dep, project_root=tmp_path)
         assert result["current_version"] == "30.0-jre"
+
+
+@patch("scori.java._java_license")
+@patch("scori.java._java_version_timestamp")
+@patch("scori.java._fetch_java")
+def test_compute_java_includes_license(
+    mock_fetch: Any, mock_ts: Any, mock_license: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("com.google.guava:guava", "32.1.3-jre", "Maven")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_JAVA_RETURN
+    mock_ts.return_value = 0
+    mock_license.return_value = "Apache-2.0"
+
+    from scori._types import Dependency
+
+    dep = Dependency(
+        name="com.google.guava:guava",
+        version_spec="32.1.3-jre",
+        source_file="pom.xml",
+    )
+    result = compute_java(dep, project_root=tmp_path)
+    assert result["license"] == "Apache-2.0"
+    mock_license.assert_called_once_with(
+        "com.google.guava", "guava", "32.1.3-jre"
+    )
 
 
 # ---------------------------------------------------------------------------

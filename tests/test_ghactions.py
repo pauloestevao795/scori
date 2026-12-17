@@ -352,11 +352,12 @@ def test_load_transitive_counts_ghactions_always_empty(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._ghactions_months_outdated")
 @patch("scori.ghactions._fetch_ghactions")
 def test_compute_ghactions_tag_pin_up_to_date(
-    mock_fetch: Any, mock_months: Any, mock_scorecard: Any
+    mock_fetch: Any, mock_months: Any, mock_scorecard: Any, mock_license: Any
 ) -> None:
     _osv_raw_cache.clear()
     _osv_raw_cache[("actions/checkout", "", "GitHub Actions")] = []
@@ -368,6 +369,7 @@ def test_compute_ghactions_tag_pin_up_to_date(
     }
     mock_months.return_value = 0.0
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     dep = Dependency(
         name="actions/checkout",
@@ -382,10 +384,11 @@ def test_compute_ghactions_tag_pin_up_to_date(
     assert result["score"] == 0
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._fetch_ghactions")
 def test_compute_ghactions_tag_pin_outdated(
-    mock_fetch: Any, mock_scorecard: Any
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any
 ) -> None:
     _osv_raw_cache.clear()
     _osv_raw_cache[("actions/checkout", "", "GitHub Actions")] = []
@@ -396,6 +399,7 @@ def test_compute_ghactions_tag_pin_outdated(
         "changelog": "",
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     dep = Dependency(
         name="actions/checkout",
@@ -410,11 +414,12 @@ def test_compute_ghactions_tag_pin_outdated(
     assert result["score"] > 0
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._ghactions_commit_date")
 @patch("scori.ghactions._fetch_ghactions")
 def test_compute_ghactions_sha_pin_unknown_jump_but_scored_by_age(
-    mock_fetch: Any, mock_commit_date: Any, mock_scorecard: Any
+    mock_fetch: Any, mock_commit_date: Any, mock_scorecard: Any, mock_license: Any
 ) -> None:
     """A SHA pin has no semver to compare -> version_jump is "unknown", but
     months_outdated is still computed via the commit's own date, so a
@@ -429,6 +434,7 @@ def test_compute_ghactions_sha_pin_unknown_jump_but_scored_by_age(
     }
     mock_commit_date.return_value = "2020-01-01T00:00:00Z"
     mock_scorecard.return_value = None
+    mock_license.return_value = None
     sha = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 
     dep = Dependency(
@@ -443,10 +449,11 @@ def test_compute_ghactions_sha_pin_unknown_jump_but_scored_by_age(
     assert result["months_outdated"] > 12.0
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._fetch_ghactions")
 def test_compute_ghactions_unresolved_latest_is_unknown_label(
-    mock_fetch: Any, mock_scorecard: Any
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any
 ) -> None:
     """An action scori can't find any release/tag data for at all (e.g. a
     private/internal GitHub Actions runner image) must not fabricate a
@@ -460,6 +467,7 @@ def test_compute_ghactions_unresolved_latest_is_unknown_label(
         "changelog": "",
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     dep = Dependency(
         name="some-org/unlisted-action",
@@ -474,9 +482,12 @@ def test_compute_ghactions_unresolved_latest_is_unknown_label(
     assert result["version_jump"] == "unknown"
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._fetch_ghactions")
-def test_compute_ghactions_with_cves(mock_fetch: Any, mock_scorecard: Any) -> None:
+def test_compute_ghactions_with_cves(
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any
+) -> None:
     _osv_raw_cache.clear()
     _osv_raw_cache[("tj-actions/changed-files", "", "GitHub Actions")] = [
         {
@@ -491,6 +502,7 @@ def test_compute_ghactions_with_cves(mock_fetch: Any, mock_scorecard: Any) -> No
         "changelog": "",
     }
     mock_scorecard.return_value = None
+    mock_license.return_value = None
 
     dep = Dependency(
         name="tj-actions/changed-files",
@@ -504,10 +516,11 @@ def test_compute_ghactions_with_cves(mock_fetch: Any, mock_scorecard: Any) -> No
     assert result["cwe_ids"] == ["CWE-506"]
 
 
+@patch("scori.ghactions._fetch_github_license")
 @patch("scori.ghactions._fetch_scorecard_score")
 @patch("scori.ghactions._fetch_ghactions")
 def test_compute_ghactions_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any
 ) -> None:
     _osv_raw_cache.clear()
     _osv_raw_cache[("actions/checkout", "", "GitHub Actions")] = []
@@ -518,6 +531,7 @@ def test_compute_ghactions_includes_scorecard_score(
         "changelog": "",
     }
     mock_scorecard.return_value = 8.4
+    mock_license.return_value = None
 
     dep = Dependency(
         name="actions/checkout",
@@ -528,3 +542,31 @@ def test_compute_ghactions_includes_scorecard_score(
 
     assert result["scorecard_score"] == 8.4
     mock_scorecard.assert_called_once_with("actions", "checkout")
+
+
+@patch("scori.ghactions._fetch_github_license")
+@patch("scori.ghactions._fetch_scorecard_score")
+@patch("scori.ghactions._fetch_ghactions")
+def test_compute_ghactions_includes_license(
+    mock_fetch: Any, mock_scorecard: Any, mock_license: Any
+) -> None:
+    _osv_raw_cache.clear()
+    _osv_raw_cache[("actions/checkout", "", "GitHub Actions")] = []
+    mock_fetch.return_value = {
+        "latest_version": "4.0.0",
+        "published_by_version": {"4.0.0": "2024-01-01T00:00:00Z"},
+        "releases": [],
+        "changelog": "",
+    }
+    mock_scorecard.return_value = None
+    mock_license.return_value = "MIT"
+
+    dep = Dependency(
+        name="actions/checkout",
+        version_spec="v4.0.0",
+        source_file=".github/workflows/ci.yml",
+    )
+    result = compute_ghactions(dep)
+
+    assert result["license"] == "MIT"
+    mock_license.assert_called_once_with("actions", "checkout")

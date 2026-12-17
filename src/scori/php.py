@@ -242,6 +242,11 @@ def _fetch_php(package: str) -> dict[str, Any]:
     published_by_version = {
         str(entry.get("version")): str(entry.get("time") or "") for entry in entries
     }
+    license_by_version = {
+        str(entry.get("version")): ", ".join(entry["license"])
+        for entry in entries
+        if isinstance(entry.get("license"), list) and entry["license"]
+    }
     # "abandoned" is package-wide on Packagist (string replacement name, or
     # bare `true`), not per-version like PyPI/npm/Hex yanks — but it's the
     # closest real signal Packagist exposes, so every entry carries the same
@@ -252,6 +257,7 @@ def _fetch_php(package: str) -> dict[str, Any]:
         "package": package,
         "latest_version": str(latest_version or "0.0.0"),
         "published_by_version": published_by_version,
+        "license_by_version": license_by_version,
         "abandoned": abandoned,
     }
     _php_cache_write(package, payload)
@@ -444,4 +450,6 @@ def compute_php(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=(data.get("license_by_version") or {}).get(current),
+        license_incompatible=None,
     )

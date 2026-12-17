@@ -57,6 +57,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import tomllib
 import xml.etree.ElementTree as ET
@@ -114,6 +115,11 @@ _MAVEN_SEARCH_BACKOFF_BASE = 0.5
 _M2_SETTINGS_PATH = Path.home() / ".m2" / "settings.xml"
 
 _remote_pom_fetch_count = 0
+# compute_java() (called concurrently across a ThreadPoolExecutor by
+# __main__.py) now also calls _fetch_remote_pom via _java_license(), unlike
+# the scan-phase-only BOM resolution this counter originally guarded — a
+# lock keeps the shared budget check+increment atomic across threads.
+_remote_pom_fetch_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +187,7 @@ def _parse_pom_structure(root: ET.Element) -> dict[str, Any]:
     properties: dict[str, str] = {}
     dependency_management: list[dict[str, str]] = []
     dependencies: list[dict[str, str]] = []
+    licenses: list[str] = []
 
     for el in root:
         tag = _strip_ns(el.tag)
@@ -188,6 +195,15 @@ def _parse_pom_structure(root: ET.Element) -> dict[str, Any]:
             own[tag] = (el.text or "").strip()
         elif tag == "parent":
             parent = {_strip_ns(c.tag): (c.text or "").strip() for c in el}
+        elif tag == "licenses":
+            for license_el in el:
+                if _strip_ns(license_el.tag) != "license":
+                    continue
+                for child in license_el:
+                    if _strip_ns(child.tag) == "name" and child.text:
+                        name = child.text.strip()
+                        if name:
+                            licenses.append(name)
         elif tag == "properties":
             for child in el:
                 properties[_strip_ns(child.tag)] = (child.text or "").strip()
@@ -217,6 +233,7 @@ def _parse_pom_structure(root: ET.Element) -> dict[str, Any]:
         "properties": properties,
         "dependency_management": dependency_management,
         "dependencies": dependencies,
+        "licenses": licenses,
     }
 
 
@@ -257,9 +274,10 @@ def _fetch_remote_pom(group: str, artifact: str, version: str) -> dict[str, Any]
     cached = _java_cache_read(cache_key)
     if cached is not None:
         return cached if cached.get("found") else None
-    if _remote_pom_fetch_count >= _MAX_REMOTE_POM_FETCHES:
-        return None
-    _remote_pom_fetch_count += 1
+    with _remote_pom_fetch_lock:
+        if _remote_pom_fetch_count >= _MAX_REMOTE_POM_FETCHES:
+            return None
+        _remote_pom_fetch_count += 1
 
     group_path = "/".join(quote(p, safe="") for p in group.split("."))
     artifact_q, version_q = quote(artifact, safe=""), quote(version, safe="")
@@ -938,6 +956,23 @@ def _java_version_timestamp(group: str, artifact: str, version: str) -> int:
     return ts
 
 
+def _java_license(group: str, artifact: str, version: str) -> str | None:
+    """Best-effort license for a Maven coordinate, read from its own POM's
+    <licenses> block at the resolved latest version (not the parent chain —
+    unlike version resolution, walking <parent> here would risk attributing
+    a dependency's license to an unrelated BOM it happens to import). Many
+    real-world artifacts (notably Spring Boot's own modules) only declare
+    <licenses> on a parent POM and inherit it, so this is honest partial
+    coverage, not full Maven license inheritance."""
+    if not version or any(c in version for c in "[](),"):
+        return None
+    pom = _fetch_remote_pom(group, artifact, version)
+    if pom is None:
+        return None
+    licenses = pom.get("licenses") or []
+    return ", ".join(licenses) if licenses else None
+
+
 def _java_months_outdated(group: str, artifact: str, version: str) -> float:
     ts = _java_version_timestamp(group, artifact, version)
     if not ts:
@@ -1018,4 +1053,6 @@ def compute_java(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=_java_license(group, artifact, latest) if latest != "0.0.0" else None,
+        license_incompatible=None,
     )

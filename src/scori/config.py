@@ -26,6 +26,8 @@ class ScoriConfig:
     threshold: int = _DEFAULT_THRESHOLD
     profile: str = _DEFAULT_PROFILE
     ignore: list[str] = field(default_factory=list)
+    license_project: str | None = None
+    license_deny: frozenset[str] = frozenset()
 
     @classmethod
     def load(cls, project_root: Path) -> ScoriConfig:
@@ -70,4 +72,28 @@ class ScoriConfig:
             _normalize_package(str(p)) for p in packages_raw if isinstance(p, str) and p
         ]
 
-        return cls(threshold=threshold, profile=profile, ignore=ignore)
+        license_section = raw.get("license", {})
+        if not isinstance(license_section, dict):
+            license_section = {}
+
+        license_project_raw = license_section.get("project")
+        license_project = (
+            str(license_project_raw).strip()
+            if isinstance(license_project_raw, str) and license_project_raw.strip()
+            else None
+        )
+
+        deny_raw = license_section.get("deny", [])
+        if not isinstance(deny_raw, list):
+            deny_raw = []
+        license_deny = frozenset(
+            str(d).strip().upper() for d in deny_raw if isinstance(d, str) and d.strip()
+        )
+
+        return cls(
+            threshold=threshold,
+            profile=profile,
+            ignore=ignore,
+            license_project=license_project,
+            license_deny=license_deny,
+        )

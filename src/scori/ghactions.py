@@ -63,6 +63,7 @@ from .friction import (
     CACHE_TTL_SECONDS,
     _cvss_weight,
     _fetch_github_changelog,
+    _fetch_github_license,
     _fetch_github_releases,
     _fetch_osv_raw,
     _fetch_scorecard_score,
@@ -300,6 +301,7 @@ def compute_ghactions(
     releases: list[dict[str, Any]] = data.get("releases") or []
     changelog: str = data.get("changelog") or ""
     scorecard_score = _fetch_scorecard_score(owner, repo)
+    license_id = _fetch_github_license(owner, repo)
 
     tag = ref.lstrip("v")
     current_version: Version | None
@@ -363,6 +365,8 @@ def compute_ghactions(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=scorecard_score,
+        license=license_id,
+        license_incompatible=None,
     )
 
 

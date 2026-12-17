@@ -31,7 +31,9 @@ at all (verified live — the query API rejects both "Lua" and "LuaRocks" as
 invalid ecosystem names), so CVE fields are always (0, 0) once a version
 resolves, never a real lookup. Each published version string carries a
 LuaRocks-specific `-N` rockspec-revision suffix (e.g. "1.2-1") that isn't
-valid PEP 440 and is stripped before comparison.
+valid PEP 440 and is stripped before comparison. The aggregated root
+manifest carries no per-rock license data either, so `license` is always
+None — same honesty principle as the other two gaps above.
 """
 
 from __future__ import annotations
@@ -333,4 +335,6 @@ def compute_lua(
         cve_latest=0,
         cwe_ids=[],
         scorecard_score=None,
+        license=None,
+        license_incompatible=None,
     )

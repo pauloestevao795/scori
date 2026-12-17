@@ -212,6 +212,7 @@ def _fetch_rust(name: str) -> dict[str, Any]:
     )
 
     version_times: dict[str, str] = {}
+    version_licenses: dict[str, str] = {}
     yanked_versions: list[str] = []
     for v in data.get("versions") or []:
         num = str(v.get("num") or "")
@@ -220,6 +221,9 @@ def _fetch_rust(name: str) -> dict[str, Any]:
         t = str(v.get("created_at") or "")
         if t:
             version_times[num] = t
+        lic = v.get("license")
+        if isinstance(lic, str) and lic:
+            version_licenses[num] = lic
         if v.get("yanked"):
             yanked_versions.append(num)
 
@@ -243,6 +247,7 @@ def _fetch_rust(name: str) -> dict[str, Any]:
             "name": crate.get("name") or name,
             "latest_version": latest_version,
             "version_times": version_times,
+            "version_licenses": version_licenses,
             "yanked_versions": yanked_versions,
         },
         "releases": releases,
@@ -271,6 +276,17 @@ def _rust_months_outdated(crate_data: dict[str, Any], version: str) -> float:
 
 def _rust_is_yanked(crate_data: dict[str, Any], version: str) -> bool:
     return version in (crate_data.get("yanked_versions") or [])
+
+
+def _rust_license(crate_data: dict[str, Any], version: str) -> str | None:
+    """License for a specific crate version; falls back to the latest
+    version's license when the resolved current version isn't in the
+    fetched batch (crates.io's own license field is per-version, but it
+    virtually never changes across a crate's releases)."""
+    licenses: dict[str, str] = crate_data.get("version_licenses") or {}
+    return licenses.get(version) or licenses.get(
+        crate_data.get("latest_version") or ""
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -344,4 +360,6 @@ def compute_rust(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=scorecard_score,
+        license=_rust_license(crate, current),
+        license_incompatible=None,
     )

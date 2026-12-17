@@ -220,18 +220,43 @@ def _fetch_dotnet(package_id: str) -> dict[str, Any]:
 _dotnet_version_info_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
 
-def _dotnet_version_info(package_id: str, version: str) -> dict[str, Any]:
-    """Return {"published": ISO str, "listed": bool} for one package version.
+def _dotnet_catalog_license(catalog_entry_url: str) -> str | None:
+    """Fetch the NuGet catalog leaf a registration leaf's `catalogEntry`
+    points to, for `licenseExpression` (preferred, SPDX) or `licenseUrl`
+    (legacy fallback, not a parseable identifier — returned as-is and left
+    for license_policy's free-text classifier to bucket as "unknown").
+    A separate request because registration5-semver1 (the non-gzipped,
+    per-version leaf this adapter otherwise uses) only links to the catalog
+    entry rather than embedding it."""
+    try:
+        r = requests.get(catalog_entry_url, timeout=5)
+        if not r.ok:
+            return None
+        body = r.json()
+    except (requests.RequestException, ValueError):
+        return None
+    expression = body.get("licenseExpression")
+    if isinstance(expression, str) and expression.strip():
+        return expression.strip()
+    url = body.get("licenseUrl")
+    return url.strip() if isinstance(url, str) and url.strip() else None
 
-    NuGet's per-version registration leaf carries both fields in a single
-    response, so "unlisted" (NuGet's yank equivalent — hidden from search but
-    still downloadable) reuses the same request as "months outdated" instead
-    of needing a separate network call.
+
+def _dotnet_version_info(package_id: str, version: str) -> dict[str, Any]:
+    """Return {"published": ISO str, "listed": bool, "license": str|None}
+    for one package version.
+
+    NuGet's per-version registration leaf carries `published`/`listed` in a
+    single response, so "unlisted" (NuGet's yank equivalent — hidden from
+    search but still downloadable) reuses the same request as "months
+    outdated" instead of needing a separate network call. `license` needs
+    one more request (see _dotnet_catalog_license) since this leaf only
+    links to the catalog entry rather than embedding it.
     """
     key = (package_id.lower(), version)
     if key in _dotnet_version_info_cache:
         return _dotnet_version_info_cache[key]
-    info: dict[str, Any] = {"published": "", "listed": True}
+    info: dict[str, Any] = {"published": "", "listed": True, "license": None}
     try:
         r = requests.get(
             f"https://api.nuget.org/v3/registration5-semver1/"
@@ -240,9 +265,15 @@ def _dotnet_version_info(package_id: str, version: str) -> dict[str, Any]:
         )
         if r.ok:
             body = r.json()
+            catalog_entry = body.get("catalogEntry")
             info = {
                 "published": str(body.get("published") or ""),
                 "listed": bool(body.get("listed", True)),
+                "license": (
+                    _dotnet_catalog_license(catalog_entry)
+                    if isinstance(catalog_entry, str)
+                    else None
+                ),
             }
     except (requests.RequestException, ValueError):
         pass
@@ -301,13 +332,13 @@ def compute_dotnet(
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)
 
-    listed = (
-        _dotnet_version_info(dep["name"], current)["listed"]
-        if current != "0.0.0"
-        else True
+    version_info = (
+        _dotnet_version_info(dep["name"], current) if current != "0.0.0" else {}
     )
+    listed = version_info.get("listed", True) if current != "0.0.0" else True
     yanked = current != "0.0.0" and not listed
     yanked_pts = 5 if yanked else 0
+    license_id = version_info.get("license") if current != "0.0.0" else None
 
     score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
     if latest == "0.0.0":
@@ -330,4 +361,6 @@ def compute_dotnet(
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
         scorecard_score=None,
+        license=license_id,
+        license_incompatible=None,
     )
