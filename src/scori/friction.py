@@ -28,7 +28,6 @@ import os
 import re
 import subprocess
 import time
-import xmlrpc.client
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -211,76 +210,6 @@ def _fetch_osv_count(package: str, version: str) -> int:
     """Return total vulnerability count (backward-compatible wrapper)."""
     total, _, _ = _fetch_osv(package, version)
     return total
-
-
-_alternatives_cache: dict[str, list[str]] = {}
-
-
-def _fetch_alternatives_online(package: str, pypi_data: dict[str, Any]) -> list[str]:
-    """Search PyPI for packages sharing keywords and verify they have 0 CVEs.
-
-    Uses the PyPI XMLRPC search API with keywords extracted from the vulnerable
-    package's own metadata, then cross-checks each candidate against the OSV
-    database. Returns up to 3 alternatives with no known vulnerabilities.
-    """
-    pkg_key = package.lower()
-    if pkg_key in _alternatives_cache:
-        return _alternatives_cache[pkg_key]
-
-    info = pypi_data.get("info") or {}
-    raw_keywords: str = info.get("keywords") or ""
-    classifiers: list[str] = info.get("classifiers") or []
-
-    # Build a search query from the package keywords
-    terms = [t.strip() for t in re.split(r"[,\s]+", raw_keywords) if len(t.strip()) > 2]
-    # Supplement with topic classifiers (e.g. "Topic :: Internet :: WWW/HTTP")
-    for c in classifiers:
-        if c.startswith("Topic ::"):
-            parts = c.split(" :: ")
-            terms.extend(p.strip() for p in parts[1:] if len(p.strip()) > 3)
-
-    if not terms:
-        _alternatives_cache[pkg_key] = []
-        return []
-
-    query = " ".join(terms[:5])  # keep the query short
-
-    try:
-        client = xmlrpc.client.ServerProxy("https://pypi.org/pypi", use_datetime=True)
-        raw: Any = client.search({"name": query, "summary": query}, "or")
-        hits: list[Any] = raw if isinstance(raw, list) else []
-    except Exception:
-        _alternatives_cache[pkg_key] = []
-        return []
-
-    pkg_norm = re.sub(r"[-_.]+", "-", package).lower()
-    seen: set[str] = {pkg_norm}
-    candidates: list[str] = []
-    for hit in hits[:30]:
-        name = (hit.get("name") or "").strip()
-        if not name:
-            continue
-        norm = re.sub(r"[-_.]+", "-", name).lower()
-        if norm in seen:
-            continue
-        seen.add(norm)
-        # Resolve latest version for this candidate
-        try:
-            r = requests.get(f"https://pypi.org/pypi/{name}/json", timeout=5)
-            if not r.ok:
-                continue
-            candidate_latest = (r.json().get("info") or {}).get("version") or ""
-            if not candidate_latest:
-                continue
-        except requests.RequestException:
-            continue
-        if _fetch_osv_count(name, candidate_latest) == 0:
-            candidates.append(name)
-        if len(candidates) >= 3:
-            break
-
-    _alternatives_cache[pkg_key] = candidates
-    return candidates
 
 
 BREAKING_KEYWORDS = [
@@ -592,7 +521,6 @@ def compute(
             cve_current=-1,
             cve_latest=-1,
             cwe_ids=[],
-            alternatives=[],
         )
 
     pypi: dict[str, Any] = data["pypi"]
@@ -643,12 +571,6 @@ def compute(
     )
     label, recommendation = _label(score)
 
-    # Suggest alternatives only when CVEs are present and updating won't fix them
-    unresolved_cves = cve_current_total > 0 and cve_latest_total >= cve_current_total
-    alternatives = (
-        _fetch_alternatives_online(dep["name"], data["pypi"]) if unresolved_cves else []
-    )
-
     return FrictionResult(
         name=dep["name"],
         current_version=current,
@@ -664,5 +586,4 @@ def compute(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
-        alternatives=alternatives,
     )

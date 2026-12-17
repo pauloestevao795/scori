@@ -330,5 +330,4 @@ def compute_lua(
         cve_current=cve_current,
         cve_latest=0,
         cwe_ids=[],
-        alternatives=[],
     )

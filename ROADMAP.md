@@ -447,15 +447,19 @@ three are new ground the project hasn't covered yet.
    whichever coordinates it couldn't reach *in that run*. A
    retry-with-backoff, or capping concurrency specifically for this one
    host, would close the remaining gap.
-7. **Fix or remove the dead PyPI "alternatives" suggestion feature.**
-   `_fetch_alternatives_online()` (`friction.py`) relies on the PyPI
-   XML-RPC `search` method, which PyPI permanently disabled in 2018 — the
-   call always raises and is caught by a bare `except Exception`, so every
-   CLI/HTML/Markdown "consider these alternatives" section has shown
-   nothing for CVE-flagged Python dependencies since. Needs a replacement
-   search strategy (e.g. PyPI's own search-by-classifier JSON, or a
-   third-party index) or the feature should be removed rather than keep
-   failing silently.
+7. ✅ **Done (v2.0.0 — breaking change). Removed the dead PyPI
+   "alternatives" suggestion feature.**
+   `_fetch_alternatives_online()` (`friction.py`) relied on the
+   PyPI XML-RPC `search` method, which PyPI permanently disabled in
+   2018 — the call always raised and was caught by a bare
+   `except Exception`, so every CLI/HTML/Markdown "consider these
+   alternatives" section had shown nothing for CVE-flagged Python
+   dependencies since. There's no free, no-auth replacement search API
+   (PyPI has none; third-party indexes need an API key, which conflicts
+   with scori's no-account guarantee), so the feature — including the
+   `alternatives` field on `FrictionResult` and every ecosystem's
+   now-pointless `alternatives=[]` — was removed rather than kept failing
+   silently.
 8. ✅ **Done (v1.12.0). Collapse ecosystem dispatch in `__main__.py` into a
    single registry.** `_compute_all`, `_cmd_friction`, and `_cmd_monitor`
    each needed the same `elif lang == "x": ...` block copy-pasted for all

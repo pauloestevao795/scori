@@ -160,14 +160,6 @@ When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categ
 
 `scori monitor` shows only packages with a newer release available, sorted by friction score (highest first), and marks with ★ any package where updating also fixes known CVEs.
 
-When a package has CVEs **not fixed in the latest version**, scori searches for alternatives with 0 known vulnerabilities:
-
-```text
-⚠ Unresolved CVEs — consider these alternatives:
-  python-jose (3 CVEs, not fixed in latest) → joserfc, authlib
-  requests    (1 CVE,  not fixed in latest) → httpx
-```
-
 ---
 
 ## How it works
@@ -348,7 +340,7 @@ print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `alternatives`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`.
 
 ---
 

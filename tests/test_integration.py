@@ -38,7 +38,6 @@ def _assert_valid(result: FrictionResult) -> None:
     assert isinstance(result["cve_current"], int)
     assert isinstance(result["cve_latest"], int)
     assert isinstance(result["cwe_ids"], list)
-    assert isinstance(result["alternatives"], list)
     assert result["current_version"] != ""
     assert result["latest_version"] != ""
 

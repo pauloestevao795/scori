@@ -26,7 +26,6 @@ def _result(**overrides: object) -> FrictionResult:
         "cve_current": 0,
         "cve_latest": 0,
         "cwe_ids": [],
-        "alternatives": [],
     }
     base.update(overrides)  # type: ignore[typeddict-item]
     return base
@@ -62,9 +61,3 @@ def test_build_rich_html_escapes_malicious_path() -> None:
     out = _build_rich_html([], path=_XSS_PAYLOAD)
     assert _XSS_PAYLOAD not in out
     assert "&lt;script&gt;" in out
-
-
-def test_build_rich_html_escapes_malicious_alternative() -> None:
-    results = [_result(cve_current=1, alternatives=[_XSS_PAYLOAD])]
-    out = _build_rich_html(results, path=".")
-    assert _XSS_PAYLOAD not in out

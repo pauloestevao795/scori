@@ -27,4 +27,3 @@ class FrictionResult(TypedDict):
     cve_current: int  # vuln count in current version (-1 = version unresolved)
     cve_latest: int  # vuln count in latest version
     cwe_ids: list[str]  # CWE weakness IDs found in current version (e.g. ["CWE-79"])
-    alternatives: list[str]  # suggested replacements when vulns have no fix

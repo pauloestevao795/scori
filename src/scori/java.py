@@ -604,5 +604,4 @@ def compute_java(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
-        alternatives=[],
     )

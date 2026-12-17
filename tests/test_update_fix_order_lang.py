@@ -36,7 +36,6 @@ def _result(name: str, current: str, latest: str, score: int = 10) -> FrictionRe
         cve_current=0,
         cve_latest=0,
         cwe_ids=[],
-        alternatives=[],
     )
 
 

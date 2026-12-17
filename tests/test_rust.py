@@ -263,7 +263,6 @@ def test_compute_rust_basic(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["latest_version"] == "1.0.195"
     assert result["version_jump"] == "patch"
     assert result["yanked"] is False
-    assert result["alternatives"] == []
 
 
 @patch("scori.rust._fetch_rust")

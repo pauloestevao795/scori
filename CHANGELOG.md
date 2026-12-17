@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.0.0] - 2026-12-16
+
+### Removed
+
+- **BREAKING: the `alternatives` field on `FrictionResult`**, along with
+  the PyPI "alternatives" suggestion feature that populated it. It relied
+  on PyPI's XML-RPC `search` method, permanently disabled since 2018 —
+  the call always raised and was silently swallowed, so the "consider
+  these alternatives" section in CLI/HTML/Markdown output had shown
+  nothing for CVE-flagged dependencies since it was built. No free,
+  no-auth replacement search API exists, so the feature was removed
+  rather than left to keep failing silently. Any consumer of
+  `scori friction --format json` reading `alternatives` by key (it was
+  always `[]` in practice) needs to drop that read.
+
 ## [1.13.0] - 2026-12-16
 
 ### Added

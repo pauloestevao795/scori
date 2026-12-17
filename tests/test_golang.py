@@ -235,7 +235,6 @@ def test_compute_go_basic(
     assert result["version_jump"] == "minor"
     assert result["score"] == 25
     assert result["yanked"] is False
-    assert result["alternatives"] == []
 
 
 @patch("scori.golang._go_version_time")

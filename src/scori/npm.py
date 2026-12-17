@@ -330,7 +330,6 @@ def compute_npm(
             cve_current=-1,
             cve_latest=-1,
             cwe_ids=[],
-            alternatives=[],
         )
 
     npm: dict[str, Any] = data["npm"]
@@ -386,5 +385,4 @@ def compute_npm(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
-        alternatives=[],
     )

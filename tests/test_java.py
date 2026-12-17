@@ -279,7 +279,6 @@ def test_compute_java_basic(
     assert result["latest_version"] == "32.1.3-jre"
     assert result["yanked"] is False
     assert result["breaking_signals"] == []
-    assert result["alternatives"] == []
 
 
 @patch("scori.java._java_version_timestamp")
