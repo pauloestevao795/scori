@@ -18,6 +18,7 @@ from scori.java import (
     _from_build_gradle,
     _from_gradle_lockfile,
     _from_pom_xml,
+    _load_version_catalog,
     _numeric_core,
     _parse_pom_structure,
     _pom_resolution_memo,
@@ -124,6 +125,78 @@ def test_from_build_gradle_skips_interpolated_version(tmp_path: Path) -> None:
         "}\n"
     )
     assert _from_build_gradle(gradle) == []
+
+
+# ---------------------------------------------------------------------------
+# Gradle version catalogs (libs.versions.toml)
+# ---------------------------------------------------------------------------
+
+_CATALOG_TOML = """
+[versions]
+guava = "33.4.8-jre"
+junit = "4.13.2"
+
+[libraries]
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+junit-core = { group = "junit", name = "junit", version.ref = "junit" }
+shorthand-lib = "com.example:shorthand:1.2.3"
+literal-lib = { module = "com.example:literal", version = "9.9.9" }
+"""
+
+
+def test_load_version_catalog_resolves_all_entry_forms(tmp_path: Path) -> None:
+    (tmp_path / "gradle").mkdir()
+    (tmp_path / "gradle" / "libs.versions.toml").write_text(_CATALOG_TOML)
+
+    catalog = _load_version_catalog(tmp_path)
+    assert catalog["guava"] == ("com.google.guava", "guava", "33.4.8-jre")
+    assert catalog["junit.core"] == ("junit", "junit", "4.13.2")
+    assert catalog["shorthand.lib"] == ("com.example", "shorthand", "1.2.3")
+    assert catalog["literal.lib"] == ("com.example", "literal", "9.9.9")
+
+
+def test_load_version_catalog_malformed_toml_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / "gradle").mkdir()
+    (tmp_path / "gradle" / "libs.versions.toml").write_text("not = valid = toml")
+    assert _load_version_catalog(tmp_path) == {}
+
+
+def test_from_build_gradle_resolves_catalog_accessor(tmp_path: Path) -> None:
+    (tmp_path / "gradle").mkdir()
+    (tmp_path / "gradle" / "libs.versions.toml").write_text(_CATALOG_TOML)
+    gradle = tmp_path / "build.gradle.kts"
+    gradle.write_text(
+        "dependencies {\n"
+        "    implementation(libs.guava)\n"
+        "    testImplementation(libs.junit.core)\n"
+        "}\n"
+    )
+
+    catalog = _load_version_catalog(tmp_path)
+    deps = _from_build_gradle(gradle, catalog)
+    names_versions = {(d["name"], d["version_spec"]) for d in deps}
+    assert names_versions == {
+        ("com.google.guava:guava", "33.4.8-jre"),
+        ("junit:junit", "4.13.2"),
+    }
+
+
+def test_from_build_gradle_unknown_catalog_accessor_is_skipped(tmp_path: Path) -> None:
+    gradle = tmp_path / "build.gradle.kts"
+    gradle.write_text("dependencies {\n    implementation(libs.unknownLib)\n}\n")
+    assert _from_build_gradle(gradle, {}) == []
+
+
+def test_scan_java_resolves_gradle_catalog_dependency(tmp_path: Path) -> None:
+    (tmp_path / "gradle").mkdir()
+    (tmp_path / "gradle" / "libs.versions.toml").write_text(_CATALOG_TOML)
+    (tmp_path / "build.gradle.kts").write_text(
+        "dependencies {\n    implementation(libs.guava)\n}\n"
+    )
+
+    deps = scan_java(tmp_path)
+    assert deps[0]["name"] == "com.google.guava:guava"
+    assert deps[0]["version_spec"] == "33.4.8-jre"
 
 
 # ---------------------------------------------------------------------------

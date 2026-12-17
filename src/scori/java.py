@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import tomllib
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,6 +60,14 @@ _GRADLE_DEP_RE = re.compile(
     r"(?:implementation|api|compile|testImplementation|testCompile|"
     r"runtimeOnly|compileOnly|annotationProcessor)"
     r"""\s*\(?\s*['"]([^:'"]+):([^:'"]+):([^'"$]+)['"]"""
+)
+
+# Gradle version-catalog accessor, e.g. `implementation(libs.guava)` or
+# `implementation(libs.androidx.core.ktx)`.
+_GRADLE_CATALOG_REF_RE = re.compile(
+    r"(?:implementation|api|compile|testImplementation|testCompile|"
+    r"runtimeOnly|compileOnly|annotationProcessor)"
+    r"\s*\(?\s*libs\.([A-Za-z0-9._]+)"
 )
 
 _LOCKFILE_LINE_RE = re.compile(r"^([^:#=\s]+):([^:#=\s]+):([^=\s]+)=")
@@ -106,12 +115,13 @@ def scan_java(project_path: str | Path) -> list[Dependency]:
         except (OSError, ET.ParseError):
             continue
 
+    catalog = _load_version_catalog(root)
     for pattern in ("build.gradle", "build.gradle.kts"):
         for manifest in sorted(root.rglob(pattern)):
             if any(part in _SKIP_DIRS for part in manifest.parts):
                 continue
             try:
-                for dep in _from_build_gradle(manifest):
+                for dep in _from_build_gradle(manifest, catalog):
                     key = dep["name"].lower()
                     if key not in seen:
                         seen.add(key)
@@ -379,11 +389,15 @@ def _from_pom_xml(
     return deps
 
 
-def _from_build_gradle(path: Path) -> list[Dependency]:
+def _from_build_gradle(
+    path: Path, catalog: dict[str, tuple[str, str, str]] | None = None
+) -> list[Dependency]:
     """Parse declared-dependency coordinates from a Gradle build script.
 
-    Only literal 'group:artifact:version' coordinates are recognised;
-    version catalogs and variable-interpolated versions are skipped.
+    Recognises literal 'group:artifact:version' coordinates and, given a
+    `catalog` from `_load_version_catalog()`, version-catalog accessors
+    (`implementation(libs.guava)`). Variable-interpolated literal
+    coordinates (e.g. "$group:$artifact:$version") are still skipped.
     """
     text = path.read_text(encoding="utf-8")
     deps: list[Dependency] = []
@@ -394,7 +408,74 @@ def _from_build_gradle(path: Path) -> list[Dependency]:
             version_spec=version,
             source_file=path.name,
         ))
+    if catalog:
+        for m in _GRADLE_CATALOG_REF_RE.finditer(text):
+            accessor = _normalize_catalog_key(m.group(1))
+            hit = catalog.get(accessor)
+            if hit:
+                group, artifact, version = hit
+                deps.append(Dependency(
+                    name=f"{group}:{artifact}",
+                    version_spec=version,
+                    source_file=path.name,
+                ))
     return deps
+
+
+def _normalize_catalog_key(key: str) -> str:
+    """Gradle normalizes '-', '_', and '.' in catalog aliases to the same
+    dot-separated accessor path (e.g. alias "guava-core" and accessor
+    `libs.guava.core` both normalize to "guava.core")."""
+    return key.replace("-", ".").replace("_", ".").lower()
+
+
+def _load_version_catalog(root: Path) -> dict[str, tuple[str, str, str]]:
+    """Parse every `*.versions.toml` Gradle version catalog under `root`
+    into {normalized_alias: (group, artifact, version)}.
+
+    Supports the two `[libraries]` entry forms Gradle allows: a shorthand
+    "group:artifact:version" string, and a table with `module` (or
+    `group`/`name`) plus either a literal `version` or a `version.ref`
+    pointing into the `[versions]` table.
+    """
+    catalog: dict[str, tuple[str, str, str]] = {}
+    for toml_path in sorted(root.rglob("*.versions.toml")):
+        if any(part in _SKIP_DIRS for part in toml_path.parts):
+            continue
+        try:
+            data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+            continue
+        versions = data.get("versions") or {}
+        libraries = data.get("libraries") or {}
+        if not isinstance(libraries, dict):
+            continue
+        for alias, lib in libraries.items():
+            group = artifact = version = ""
+            if isinstance(lib, str):
+                coords = lib.split(":")
+                if len(coords) == 3:
+                    group, artifact, version = coords
+            elif isinstance(lib, dict):
+                module = lib.get("module", "")
+                if module and ":" in module:
+                    group, artifact = module.split(":", 1)
+                else:
+                    group, artifact = str(lib.get("group", "")), str(
+                        lib.get("name", "")
+                    )
+                version_spec = lib.get("version")
+                if isinstance(version_spec, dict):
+                    version = str(versions.get(version_spec.get("ref", ""), ""))
+                elif isinstance(version_spec, str):
+                    version = version_spec
+            if group and artifact:
+                catalog[_normalize_catalog_key(str(alias))] = (
+                    group,
+                    artifact,
+                    version,
+                )
+    return catalog
 
 
 # ---------------------------------------------------------------------------

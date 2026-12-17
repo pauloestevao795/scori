@@ -415,12 +415,16 @@ three are new ground the project hasn't covered yet.
    and `fix` still show them in the dry-run table, but `--apply` skips
    writing them with an explicit console warning rather than risk
    corrupting a manifest it can't safely parse.
-3. **Resolve Gradle version catalogs** (`gradle/libs.versions.toml` with
-   `implementation(libs.guava)`-style references) — only literal
-   `group:artifact:version` string coordinates are parsed today.
-   Increasingly the default in new Gradle projects since Gradle 7.4, and
-   the Maven side of the Java adapter just got full `dependencyManagement`
-   resolution, so Gradle is now the more conspicuous gap of the two.
+3. ✅ **Done (v2.4.0).** `implementation(libs.guava)`-style version-catalog
+   accessors now resolve — `_load_version_catalog()` parses every
+   `*.versions.toml` under the project (both `[libraries]` entry forms:
+   the `"group:artifact:version"` shorthand and the table form with
+   `module`/`group`+`name` plus a literal `version` or a `version.ref`
+   into `[versions]`), and `_from_build_gradle()` matches each
+   `libs.foo.bar` accessor against it after normalizing Gradle's
+   interchangeable `-`/`_`/`.` alias separators. Literal
+   `group:artifact:version` string coordinates keep working exactly as
+   before.
 4. **New ecosystem: GitHub Actions** (`uses: owner/repo@ref` pins in
    `.github/workflows/*.yml`). Supply-chain compromises via a compromised
    or re-tagged Action (e.g. the 2025 `tj-actions/changed-files` incident)

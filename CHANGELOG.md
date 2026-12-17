@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.4.0] - 2026-12-16
+
+### Added
+
+- **Gradle version-catalog support.** `implementation(libs.guava)`-style
+  accessors into `gradle/libs.versions.toml` now resolve to a real
+  coordinate and version, instead of being silently skipped like every
+  other non-literal reference. Both `[libraries]` entry forms are
+  supported: the `"group:artifact:version"` shorthand string, and the
+  table form (`module = "group:artifact"` or `group`/`name`) with either
+  a literal `version` or a `version.ref` into `[versions]`. Gradle treats
+  `-`, `_`, and `.` as interchangeable alias separators (so alias
+  `guava-core` and accessor `libs.guava.core` are the same catalog
+  entry), which this now normalizes on both sides before matching.
+  Literal `group:artifact:version` string coordinates keep parsing
+  exactly as before.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added
