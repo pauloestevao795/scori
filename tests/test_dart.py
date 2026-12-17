@@ -291,3 +291,23 @@ def test_compute_dart_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     result = compute_dart(dep, transitive_affected=3, project_root=tmp_path)
     assert result["score"] == 59
     assert result["transitive_affected"] == 3
+
+
+@patch("scori.dart._fetch_dart")
+def test_compute_dart_retracted_version_is_yanked(
+    mock_fetch: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("foo", "1.0.0", "Pub")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "package": "foo",
+        "latest_version": "1.0.0",
+        "published_by_version": {},
+        "retracted_by_version": {"1.0.0": True},
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(name="foo", version_spec="1.0.0", source_file="pubspec.yaml")
+    result = compute_dart(dep, project_root=tmp_path)
+    assert result["yanked"] is True

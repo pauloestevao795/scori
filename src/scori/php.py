@@ -230,11 +230,17 @@ def _fetch_php(package: str) -> dict[str, Any]:
     published_by_version = {
         str(entry.get("version")): str(entry.get("time") or "") for entry in entries
     }
+    # "abandoned" is package-wide on Packagist (string replacement name, or
+    # bare `true`), not per-version like PyPI/npm/Hex yanks — but it's the
+    # closest real signal Packagist exposes, so every entry carries the same
+    # value.
+    abandoned = bool(entries[0].get("abandoned")) if entries else False
 
     payload: dict[str, Any] = {
         "package": package,
         "latest_version": str(latest_version or "0.0.0"),
         "published_by_version": published_by_version,
+        "abandoned": abandoned,
     }
     _php_cache_write(package, payload)
     return payload
@@ -293,7 +299,10 @@ def compute_php(
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)
 
-    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
+    yanked = current != "0.0.0" and bool(data.get("abandoned"))
+    yanked_pts = 5 if yanked else 0
+
+    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
     label, recommendation = _label(score)
 
     return FrictionResult(
@@ -306,7 +315,7 @@ def compute_php(
         breaking_signals=[],
         transitive_affected=transitive_affected,
         months_outdated=months,
-        yanked=False,
+        yanked=yanked,
         recommendation=recommendation,
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,

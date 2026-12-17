@@ -276,3 +276,27 @@ def test_compute_php_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     result = compute_php(dep, transitive_affected=3, project_root=tmp_path)
     assert result["score"] == 59
     assert result["transitive_affected"] == 3
+
+
+@patch("scori.php._fetch_php")
+def test_compute_php_abandoned_package_is_yanked(
+    mock_fetch: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("swiftmailer/swiftmailer", "6.0.0", "Packagist")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "package": "swiftmailer/swiftmailer",
+        "latest_version": "6.0.0",
+        "published_by_version": {},
+        "abandoned": True,
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(
+        name="swiftmailer/swiftmailer",
+        version_spec="6.0.0",
+        source_file="composer.json",
+    )
+    result = compute_php(dep, project_root=tmp_path)
+    assert result["yanked"] is True

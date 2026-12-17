@@ -170,8 +170,9 @@ def test_scan_ruby_empty_project(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
-def test_compute_ruby_basic(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_ruby_basic(mock_fetch: Any, mock_yanked: Any, tmp_path: Path) -> None:
     _osv_cache.clear()
     _osv_cache[("rails", "7.0.0", "RubyGems")] = (0, 0, [])
     _osv_cache[("rails", "7.1.0", "RubyGems")] = (0, 0, [])
@@ -180,6 +181,7 @@ def test_compute_ruby_basic(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "7.1.0",
         "created_by_version": {},
     }
+    mock_yanked.return_value = False
 
     from scori._types import Dependency
 
@@ -192,8 +194,11 @@ def test_compute_ruby_basic(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["yanked"] is False
 
 
+@patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
-def test_compute_ruby_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_ruby_up_to_date(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("pg", "1.1.0", "RubyGems")] = (0, 0, [])
     mock_fetch.return_value = {
@@ -201,6 +206,7 @@ def test_compute_ruby_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "1.1.0",
         "created_by_version": {},
     }
+    mock_yanked.return_value = False
 
     from scori._types import Dependency
 
@@ -209,8 +215,11 @@ def test_compute_ruby_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
     assert result["score"] == 0
 
 
+@patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
-def test_compute_ruby_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_ruby_with_cves(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("vuln_gem", "1.0.0", "RubyGems")] = (2, 3, ["CWE-79"])
     _osv_cache[("vuln_gem", "1.1.0", "RubyGems")] = (0, 0, [])
@@ -219,6 +228,7 @@ def test_compute_ruby_with_cves(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "1.1.0",
         "created_by_version": {},
     }
+    mock_yanked.return_value = False
 
     from scori._types import Dependency
 
@@ -247,14 +257,18 @@ def test_compute_ruby_unresolved_version(mock_fetch: Any, tmp_path: Path) -> Non
     assert result["cve_current"] == -1
 
 
+@patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
-def test_compute_ruby_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_ruby_prefers_lockfile_version(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
     (tmp_path / "Gemfile.lock").write_text(_GEMFILE_LOCK)
     mock_fetch.return_value = {
         "gem": "rails",
         "latest_version": "7.1.0",
         "created_by_version": {},
     }
+    mock_yanked.return_value = False
     _osv_cache.clear()
     _osv_cache[("rails", "7.0.4", "RubyGems")] = (0, 0, [])
     _osv_cache[("rails", "7.1.0", "RubyGems")] = (0, 0, [])
@@ -267,8 +281,11 @@ def test_compute_ruby_prefers_lockfile_version(mock_fetch: Any, tmp_path: Path) 
     assert result["current_version"] == "7.0.4"
 
 
+@patch("scori.ruby._ruby_is_yanked")
 @patch("scori.ruby._fetch_ruby")
-def test_compute_ruby_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_ruby_transitive_pts(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("foo", "1.0.0", "RubyGems")] = (0, 0, [])
     _osv_cache[("foo", "2.0.0", "RubyGems")] = (0, 0, [])
@@ -277,6 +294,7 @@ def test_compute_ruby_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
         "latest_version": "2.0.0",
         "created_by_version": {},
     }
+    mock_yanked.return_value = False
 
     from scori._types import Dependency
 
@@ -284,3 +302,48 @@ def test_compute_ruby_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     result = compute_ruby(dep, transitive_affected=3, project_root=tmp_path)
     assert result["score"] == 59
     assert result["transitive_affected"] == 3
+
+
+@patch("scori.ruby._ruby_is_yanked")
+@patch("scori.ruby._fetch_ruby")
+def test_compute_ruby_yanked_version_adds_points(
+    mock_fetch: Any, mock_yanked: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("foo", "1.0.0", "RubyGems")] = (0, 0, [])
+    mock_fetch.return_value = {
+        "gem": "foo",
+        "latest_version": "1.0.0",
+        "created_by_version": {},
+    }
+    mock_yanked.return_value = True
+
+    from scori._types import Dependency
+
+    dep = Dependency(name="foo", version_spec="1.0.0", source_file="Gemfile")
+    result = compute_ruby(dep, project_root=tmp_path)
+    assert result["yanked"] is True
+    assert result["score"] == 5
+
+
+def test_ruby_is_yanked_skips_lookup_when_version_known() -> None:
+    """A version present in the bulk versions list is never yanked — no HTTP
+    lookup needed (an unmocked request here would fail this test if made)."""
+    from scori.ruby import _ruby_is_yanked
+
+    assert _ruby_is_yanked("foo", "1.0.0", {"1.0.0": "2020-01-01T00:00:00Z"}) is False
+
+
+@patch("scori.ruby.requests.get")
+def test_ruby_is_yanked_queries_v2_endpoint_when_version_missing(
+    mock_get: Any,
+) -> None:
+    from scori.ruby import _ruby_is_yanked, _ruby_yanked_cache
+
+    _ruby_yanked_cache.clear()
+    mock_get.return_value.ok = True
+    mock_get.return_value.json.return_value = {"yanked": True}
+
+    assert _ruby_is_yanked("foo", "9.9.9", {}) is True
+    mock_get.assert_called_once()
+    assert "foo/versions/9.9.9" in mock_get.call_args[0][0]

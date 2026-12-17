@@ -217,15 +217,21 @@ def _fetch_dotnet(package_id: str) -> dict[str, Any]:
     return payload
 
 
-_dotnet_version_time_cache: dict[tuple[str, str], str] = {}
+_dotnet_version_info_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
 
-def _dotnet_version_published(package_id: str, version: str) -> str:
-    """Return the ISO publish timestamp for a specific package version, or ''."""
+def _dotnet_version_info(package_id: str, version: str) -> dict[str, Any]:
+    """Return {"published": ISO str, "listed": bool} for one package version.
+
+    NuGet's per-version registration leaf carries both fields in a single
+    response, so "unlisted" (NuGet's yank equivalent — hidden from search but
+    still downloadable) reuses the same request as "months outdated" instead
+    of needing a separate network call.
+    """
     key = (package_id.lower(), version)
-    if key in _dotnet_version_time_cache:
-        return _dotnet_version_time_cache[key]
-    published = ""
+    if key in _dotnet_version_info_cache:
+        return _dotnet_version_info_cache[key]
+    info: dict[str, Any] = {"published": "", "listed": True}
     try:
         r = requests.get(
             f"https://api.nuget.org/v3/registration5-semver1/"
@@ -233,15 +239,19 @@ def _dotnet_version_published(package_id: str, version: str) -> str:
             timeout=5,
         )
         if r.ok:
-            published = str(r.json().get("published") or "")
+            body = r.json()
+            info = {
+                "published": str(body.get("published") or ""),
+                "listed": bool(body.get("listed", True)),
+            }
     except (requests.RequestException, ValueError):
         pass
-    _dotnet_version_time_cache[key] = published
-    return published
+    _dotnet_version_info_cache[key] = info
+    return info
 
 
 def _dotnet_months_outdated(package_id: str, version: str) -> float:
-    published = _dotnet_version_published(package_id, version)
+    published = _dotnet_version_info(package_id, version)["published"]
     if not published:
         return 0.0
     try:
@@ -291,7 +301,15 @@ def compute_dotnet(
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)
 
-    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
+    listed = (
+        _dotnet_version_info(dep["name"], current)["listed"]
+        if current != "0.0.0"
+        else True
+    )
+    yanked = current != "0.0.0" and not listed
+    yanked_pts = 5 if yanked else 0
+
+    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
     label, recommendation = _label(score)
 
     return FrictionResult(
@@ -304,7 +322,7 @@ def compute_dotnet(
         breaking_signals=[],
         transitive_affected=transitive_affected,
         months_outdated=months,
-        yanked=False,
+        yanked=yanked,
         recommendation=recommendation,
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,

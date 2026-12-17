@@ -210,11 +210,16 @@ def _fetch_dart(package: str) -> dict[str, Any]:
         str(entry.get("version")): str(entry.get("published") or "")
         for entry in entries
     }
+    retracted_by_version = {
+        str(entry.get("version")): bool(entry.get("retracted", False))
+        for entry in entries
+    }
 
     payload: dict[str, Any] = {
         "package": package,
         "latest_version": str(latest_version or "0.0.0"),
         "published_by_version": published_by_version,
+        "retracted_by_version": retracted_by_version,
     }
     _dart_cache_write(package, payload)
     return payload
@@ -271,7 +276,11 @@ def compute_dart(
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)
 
-    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
+    retracted_by_version: dict[str, bool] = data.get("retracted_by_version") or {}
+    yanked = current != "0.0.0" and retracted_by_version.get(current, False)
+    yanked_pts = 5 if yanked else 0
+
+    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
     label, recommendation = _label(score)
 
     return FrictionResult(
@@ -284,7 +293,7 @@ def compute_dart(
         breaking_signals=[],
         transitive_affected=transitive_affected,
         months_outdated=months,
-        yanked=False,
+        yanked=yanked,
         recommendation=recommendation,
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,

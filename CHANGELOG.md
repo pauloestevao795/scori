@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.2.0] - 2026-12-16
+
+### Added
+
+- **Real yanked/deprecated detection for .NET, Ruby, PHP, and Dart**,
+  matching the real signal Python, npm, and Elixir already had (the other
+  six ecosystems all hardcoded `yanked=False`):
+  - **.NET**: NuGet's `listed` flag (unlisting is NuGet's yank
+    equivalent), reusing the existing per-version registration request
+    that already fetched the publish date.
+  - **Ruby**: RubyGems' per-version `yanked` field via a small separate
+    v2 API lookup, called only when a version is missing from the bulk
+    versions list scori already fetches (rare in practice, so this adds
+    no extra request for the common case).
+  - **PHP**: Packagist's `abandoned` flag — package-level, not
+    per-version like the others, but it's the closest real signal
+    Packagist exposes, and it's already present in the response scori
+    fetches for the version list.
+  - **Dart**: pub.dev's per-version `retracted` field, also already
+    present in the existing versions response.
+  - Java (Maven Central artifacts are immutable, no removal API exists)
+    and Swift (git-tag-based dependencies have no registry-level
+    deprecation signal) still hardcode `yanked=False` — there's no real
+    signal to surface for either.
+
 ## [2.1.0] - 2026-12-16
 
 ### Added

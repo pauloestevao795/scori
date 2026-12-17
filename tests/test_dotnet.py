@@ -175,7 +175,7 @@ def test_load_transitive_counts_dotnet_always_empty(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@patch("scori.dotnet._dotnet_version_published")
+@patch("scori.dotnet._dotnet_version_info")
 @patch("scori.dotnet._fetch_dotnet")
 def test_compute_dotnet_basic(
     mock_fetch: Any, mock_pub: Any, tmp_path: Path
@@ -187,7 +187,7 @@ def test_compute_dotnet_basic(
         "package_id": "Newtonsoft.Json",
         "latest_version": "13.0.1",
     }
-    mock_pub.return_value = ""
+    mock_pub.return_value = {"published": "", "listed": True}
 
     from scori._types import Dependency
 
@@ -202,7 +202,7 @@ def test_compute_dotnet_basic(
     assert result["yanked"] is False
 
 
-@patch("scori.dotnet._dotnet_version_published")
+@patch("scori.dotnet._dotnet_version_info")
 @patch("scori.dotnet._fetch_dotnet")
 def test_compute_dotnet_up_to_date(
     mock_fetch: Any, mock_pub: Any, tmp_path: Path
@@ -210,7 +210,7 @@ def test_compute_dotnet_up_to_date(
     _osv_cache.clear()
     _osv_cache[("Serilog", "2.12.0", "NuGet")] = (0, 0, [])
     mock_fetch.return_value = {"package_id": "Serilog", "latest_version": "2.12.0"}
-    mock_pub.return_value = ""
+    mock_pub.return_value = {"published": "", "listed": True}
 
     from scori._types import Dependency
 
@@ -219,7 +219,7 @@ def test_compute_dotnet_up_to_date(
     assert result["score"] == 0
 
 
-@patch("scori.dotnet._dotnet_version_published")
+@patch("scori.dotnet._dotnet_version_info")
 @patch("scori.dotnet._fetch_dotnet")
 def test_compute_dotnet_with_cves(
     mock_fetch: Any, mock_pub: Any, tmp_path: Path
@@ -228,7 +228,7 @@ def test_compute_dotnet_with_cves(
     _osv_cache[("vuln.pkg", "1.0.0", "NuGet")] = (2, 3, ["CWE-79"])
     _osv_cache[("vuln.pkg", "1.1.0", "NuGet")] = (0, 0, [])
     mock_fetch.return_value = {"package_id": "vuln.pkg", "latest_version": "1.1.0"}
-    mock_pub.return_value = ""
+    mock_pub.return_value = {"published": "", "listed": True}
 
     from scori._types import Dependency
 
@@ -239,7 +239,7 @@ def test_compute_dotnet_with_cves(
     assert result["cwe_ids"] == ["CWE-79"]
 
 
-@patch("scori.dotnet._dotnet_version_published")
+@patch("scori.dotnet._dotnet_version_info")
 @patch("scori.dotnet._fetch_dotnet")
 def test_compute_dotnet_unresolved_version(
     mock_fetch: Any, mock_pub: Any, tmp_path: Path
@@ -247,7 +247,7 @@ def test_compute_dotnet_unresolved_version(
     _osv_cache.clear()
     _osv_cache[("foo.bar", "1.0.0", "NuGet")] = (0, 0, [])
     mock_fetch.return_value = {"package_id": "foo.bar", "latest_version": "1.0.0"}
-    mock_pub.return_value = ""
+    mock_pub.return_value = {"published": "", "listed": True}
 
     from scori._types import Dependency
 
@@ -257,7 +257,7 @@ def test_compute_dotnet_unresolved_version(
     assert result["cve_current"] == -1
 
 
-@patch("scori.dotnet._dotnet_version_published")
+@patch("scori.dotnet._dotnet_version_info")
 @patch("scori.dotnet._fetch_dotnet")
 def test_compute_dotnet_transitive_pts(
     mock_fetch: Any, mock_pub: Any, tmp_path: Path
@@ -266,7 +266,7 @@ def test_compute_dotnet_transitive_pts(
     _osv_cache[("foo.bar", "1.0.0", "NuGet")] = (0, 0, [])
     _osv_cache[("foo.bar", "2.0.0", "NuGet")] = (0, 0, [])
     mock_fetch.return_value = {"package_id": "foo.bar", "latest_version": "2.0.0"}
-    mock_pub.return_value = ""
+    mock_pub.return_value = {"published": "", "listed": True}
 
     from scori._types import Dependency
 
@@ -275,3 +275,23 @@ def test_compute_dotnet_transitive_pts(
     # jump=major=50, transitive=3*3=9 -> 59
     assert result["score"] == 59
     assert result["transitive_affected"] == 3
+
+
+@patch("scori.dotnet._dotnet_version_info")
+@patch("scori.dotnet._fetch_dotnet")
+def test_compute_dotnet_unlisted_version_is_yanked(
+    mock_fetch: Any, mock_info: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("foo.bar", "1.0.0", "NuGet")] = (0, 0, [])
+    mock_fetch.return_value = {"package_id": "foo.bar", "latest_version": "1.0.0"}
+    mock_info.return_value = {
+        "published": "1900-01-01T00:00:00+00:00",
+        "listed": False,
+    }
+
+    from scori._types import Dependency
+
+    dep = Dependency(name="foo.bar", version_spec="1.0.0", source_file="App.csproj")
+    result = compute_dotnet(dep)
+    assert result["yanked"] is True

@@ -198,10 +198,11 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://search.maven.org/solrsearch/select` | Latest version and publish timestamp for Java (Maven Central) |
 | `https://repo1.maven.org/maven2/…/{artifact}-{version}.pom` | Parent POM / `dependencyManagement` BOM resolution for Maven dependencies that omit an explicit `<version>` |
 | `https://api.nuget.org/v3-flatcontainer/{id}/index.json` | All published versions for a NuGet package |
-| `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp for NuGet |
+| `https://api.nuget.org/v3/registration5-semver1/{id}/{version}.json` | Per-version publish timestamp and `listed` (unlisted = yanked) for NuGet |
 | `https://rubygems.org/api/v1/versions/{gem}.json` | All published versions + publish dates for a gem |
-| `https://repo.packagist.org/p2/{vendor}/{package}.json` | All published versions + publish dates for a Packagist package |
-| `https://pub.dev/api/packages/{package}` | All published versions + publish dates for a pub.dev package |
+| `https://rubygems.org/api/v2/rubygems/{gem}/versions/{version}.json` | Per-version `yanked` status for RubyGems, queried only when a version is missing from the bulk list above |
+| `https://repo.packagist.org/p2/{vendor}/{package}.json` | All published versions + publish dates + package-level `abandoned` status for a Packagist package |
+| `https://pub.dev/api/packages/{package}` | All published versions + publish dates + per-version `retracted` status for a pub.dev package |
 | `https://api.github.com/repos/{owner}/{repo}/releases` | Release notes for breaking signal detection, and latest-version data for github.com-hosted Swift packages |
 | `https://raw.githubusercontent.com/…/CHANGELOG.md` | CHANGELOG for additional breaking signal scanning |
 | `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements for a Hex.pm package |

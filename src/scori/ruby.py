@@ -271,6 +271,39 @@ def _ruby_months_outdated(created_at: str) -> float:
         return 0.0
 
 
+_ruby_yanked_cache: dict[tuple[str, str], bool] = {}
+
+
+def _ruby_is_yanked(
+    gem_name: str, version: str, created_by_version: dict[str, str]
+) -> bool:
+    """Whether `version` was yanked from RubyGems.
+
+    The bulk versions-list endpoint (`_fetch_ruby`) simply omits yanked
+    versions rather than flagging them, so a version missing from it is
+    ambiguous (yanked, or just never published under that exact string).
+    Only then fall back to the per-version v2 endpoint, which has a real
+    `yanked` field, keeping this extra request rare in practice.
+    """
+    if version in created_by_version:
+        return False
+    key = (gem_name.lower(), version)
+    if key in _ruby_yanked_cache:
+        return _ruby_yanked_cache[key]
+    yanked = False
+    try:
+        r = requests.get(
+            f"https://rubygems.org/api/v2/rubygems/{gem_name}/versions/{version}.json",
+            timeout=5,
+        )
+        if r.ok:
+            yanked = bool(r.json().get("yanked"))
+    except (requests.RequestException, ValueError):
+        pass
+    _ruby_yanked_cache[key] = yanked
+    return yanked
+
+
 # ---------------------------------------------------------------------------
 # compute
 # ---------------------------------------------------------------------------
@@ -314,7 +347,12 @@ def compute_ruby(
     fixed_weighted = max(0, cve_current_w - cve_latest_w) if cve_current_w > 0 else 0
     cve_pts = min(15, fixed_weighted * 3)
 
-    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts)
+    yanked = current != "0.0.0" and _ruby_is_yanked(
+        dep["name"], current, created_by_version
+    )
+    yanked_pts = 5 if yanked else 0
+
+    score = min(100, jump_pts + transitive_pts + months_pts + cve_pts + yanked_pts)
     label, recommendation = _label(score)
 
     return FrictionResult(
@@ -327,7 +365,7 @@ def compute_ruby(
         breaking_signals=[],
         transitive_affected=transitive_affected,
         months_outdated=months,
-        yanked=False,
+        yanked=yanked,
         recommendation=recommendation,
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,

@@ -474,12 +474,18 @@ three are new ground the project hasn't covered yet.
    [PHP Security Advisories Database](https://github.com/FriendsOfPHP/security-advisories)
    (a simple YAML-per-advisory feed) — Packagist advisories on OSV lag
    behind it, so `scori friction --lang php` misses real, known CVEs today.
-10. **Backport real yanked/deprecated detection** to Java, C#/.NET, Ruby,
-    PHP, Dart, and Swift — all six hardcode `yanked=False` today, while
-    Python, npm, and Elixir already surface a real signal. RubyGems in
-    particular does yank versions; it just isn't exposed on the
-    versions-list endpoint scori already calls, so it needs a small
-    separate lookup.
+10. ✅ **Done (v2.2.0) for C#/.NET, Ruby, PHP, and Dart — not feasible for
+    Java or Swift.** Each registry that actually exposes a real
+    per-version or per-package removal signal now surfaces it: NuGet's
+    `listed` flag (unlisting is NuGet's yank equivalent), RubyGems'
+    per-version `yanked` field via a small separate v2 lookup (only
+    called when a version is missing from the bulk list — rare in
+    practice), Packagist's package-level `abandoned` flag, and pub.dev's
+    per-version `retracted` field. Maven Central has no public API for
+    artifact removal (published coordinates are immutable), and Swift
+    Package Manager's git-tag-based dependencies have no registry-level
+    deprecation signal either — both still hardcode `yanked=False`
+    because there is nothing real to report, not because it was skipped.
 
 ## Other ideas (unprioritized)
 
