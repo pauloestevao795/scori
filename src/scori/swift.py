@@ -46,6 +46,7 @@ from .friction import (
     CACHE_TTL_SECONDS,
     _fetch_github_releases,
     _fetch_osv,
+    _fetch_scorecard_score,
     _find_balanced,
     _label,
     _version_jump,
@@ -303,6 +304,8 @@ def compute_swift(
     identity = _package_identity(url)
     data = _fetch_swift(url)
     latest = data.get("latest_version") or "0.0.0"
+    owner_repo = _github_owner_repo(url)
+    scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
     current = _resolve_version_swift(identity, dep["version_spec"], project_root)
 
     jump: VersionJump
@@ -351,4 +354,5 @@ def compute_swift(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=scorecard_score,
     )

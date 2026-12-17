@@ -141,15 +141,15 @@ scori friction --path .   # every supported ecosystem, one table
 ### Example output
 
 ```text
-                          scori — friction scores
-┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┐
-│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │
-├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┤
-│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │
-│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │
-│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │
-│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │
-└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┘
+                             scori — friction scores
+┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬────────────┐
+│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard  │
+├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼────────────┤
+│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1     │
+│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8     │
+│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —      │
+│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3     │
+└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴────────────┘
 ```
 
 The **Vuln** column shows known vulnerabilities in your current version and whether they are fixed in the latest release:
@@ -157,6 +157,8 @@ The **Vuln** column shows known vulnerabilities in your current version and whet
 - `9 → 0 ✓` — 9 vulns in current, all fixed in latest (prioritize this update)
 - `3` — 3 vulns, still present in latest (updating won't help)
 - `—` — no known vulnerabilities in either version
+
+The **Scorecard** column shows the project's [OpenSSF Scorecard](https://securityscorecards.dev) health score (0–10, higher is better) — purely informational, not folded into the friction score itself. `—` means scori couldn't resolve a GitHub repository for this dependency, or Scorecard has never scanned it; see [How it works](#how-it-works) for which ecosystems this is currently wired up for.
 
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
@@ -211,8 +213,11 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates) |
 | `https://api.github.com/repos/{owner}/{repo}/commits/{ref}` | Resolves a SHA/branch-pinned GitHub Action ref to its commit date |
 | `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks coverage) |
+| `https://api.securityscorecards.dev/projects/github.com/{owner}/{repo}` | OpenSSF Scorecard health score (0–10), shown as the **Scorecard** column — informational only, never part of the friction score |
 
 OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version comparator, so OSV's own server-side version filter silently returns nothing for any version. scori fetches every advisory for an action unfiltered and determines applicability to the actual pinned ref client-side instead, against each advisory's `fixed` event.
+
+Resolving a GitHub `owner/repo` for the Scorecard lookup only works for ecosystems that already extract or trivially know it as part of their own changelog/breaking-signal detection: **Python, npm, Go, Rust, Swift, and GitHub Actions**. Java, .NET, Ruby, PHP, Dart, Elixir, and Lua always report `scorecard_score: null` rather than guessing at a repository.
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -228,16 +233,16 @@ A coordinate/package that only exists in a private registry is not resolvable fr
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, `scan_elixir()`, `compute_lua()`, and `scan_lua()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, `scan_elixir()`, `compute_lua()`, `scan_lua()`, `compute_ghactions()`, and `scan_ghactions()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
     compute, compute_npm, compute_go, compute_rust,
     compute_java, compute_dotnet, compute_ruby, compute_php, compute_dart,
-    compute_swift, compute_elixir, compute_lua,
+    compute_swift, compute_elixir, compute_lua, compute_ghactions,
     scan, scan_npm, scan_go, scan_rust,
     scan_java, scan_dotnet, scan_ruby, scan_php, scan_dart, scan_swift,
-    scan_elixir, scan_lua, scan_all,
+    scan_elixir, scan_lua, scan_ghactions, scan_all,
     Dependency, FrictionResult,
 )
 
@@ -257,6 +262,7 @@ dart_deps   = scan_dart("/path/to/project")
 swift_deps  = scan_swift("/path/to/project")
 elixir_deps = scan_elixir("/path/to/project")
 lua_deps    = scan_lua("/path/to/project")
+ghactions_deps = scan_ghactions("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -342,13 +348,20 @@ result = compute_lua(Dependency(
     source_file="myrock-1.0-1.rockspec",
 ))
 
+# Score a GitHub Action (identified by its owner/repo)
+result = compute_ghactions(Dependency(
+    name="actions/checkout",
+    version_spec="v4.0.0",
+    source_file=".github/workflows/ci.yml",
+))
+
 print(result["score"])           # e.g. 12
 print(result["label"])           # "Low"
 print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`.
 
 ---
 

@@ -552,3 +552,54 @@ def test_fetch_npm_uses_resolved_private_registry(mock_registry: Any) -> None:
         assert result["npm"]["dist-tags"]["latest"] == "2.5.0"
     finally:
         cache_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# OpenSSF Scorecard
+# ---------------------------------------------------------------------------
+
+
+@patch("scori.npm._fetch_scorecard_score")
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_includes_scorecard_score(
+    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_NPM_RETURN,
+        "owner_repo": ("expressjs", "express"),
+    }
+    mock_scorecard.return_value = 6.1
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/express": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] == 6.1
+    mock_scorecard.assert_called_once_with("expressjs", "express")
+
+
+@patch("scori.npm._fetch_scorecard_score")
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_scorecard_none_without_owner_repo(
+    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_NPM_RETURN
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/express": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] is None
+    mock_scorecard.assert_not_called()

@@ -40,6 +40,9 @@ def _assert_valid(result: FrictionResult) -> None:
     assert isinstance(result["cwe_ids"], list)
     assert result["current_version"] != ""
     assert result["latest_version"] != ""
+    assert result["scorecard_score"] is None or isinstance(
+        result["scorecard_score"], (int, float)
+    )
 
 
 # ---------------------------------------------------------------------------

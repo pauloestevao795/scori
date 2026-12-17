@@ -26,6 +26,7 @@ def _result(**overrides: object) -> FrictionResult:
         "cve_current": 0,
         "cve_latest": 0,
         "cwe_ids": [],
+        "scorecard_score": None,
     }
     base.update(overrides)  # type: ignore[typeddict-item]
     return base
@@ -71,3 +72,23 @@ def test_build_rich_html_escapes_malicious_path() -> None:
     out = _build_rich_html([], path=_XSS_PAYLOAD)
     assert _XSS_PAYLOAD not in out
     assert "&lt;script&gt;" in out
+
+
+def test_format_html_includes_scorecard_column() -> None:
+    results = [_result(scorecard_score=8.4)]
+    out = _format_html(results)
+    assert "<th>Scorecard</th>" in out
+    assert "<td>8.4</td>" in out
+
+
+def test_format_html_scorecard_none_shows_placeholder() -> None:
+    results = [_result(scorecard_score=None)]
+    out = _format_html(results)
+    assert "<td>—</td>" in out
+
+
+def test_build_rich_html_includes_scorecard_column() -> None:
+    results = [_result(scorecard_score=8.4)]
+    out = _build_rich_html(results, path=".")
+    assert "<th>Scorecard</th>" in out
+    assert "<td>8.4</td>" in out

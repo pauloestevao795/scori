@@ -318,6 +318,68 @@ def _fetch_github_changelog(owner: str, repo: str) -> str:
     return ""
 
 
+_SCORECARD_API_BASE = "https://api.securityscorecards.dev/projects/github.com"
+
+
+def _scorecard_cache_path(owner_repo: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", owner_repo.lower())
+    return CACHE_DIR / f"scorecard_{safe}.json"
+
+
+def _scorecard_cache_read(owner_repo: str) -> dict[str, Any] | None:
+    path = _scorecard_cache_path(owner_repo)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _scorecard_cache_write(owner_repo: str, payload: dict[str, Any]) -> None:
+    path = _scorecard_cache_path(owner_repo)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def _fetch_scorecard_score(owner: str, repo: str) -> float | None:
+    """OpenSSF Scorecard's overall 0-10 project health score
+    (https://securityscorecards.dev) for a GitHub-hosted dependency —
+    maintenance activity, code review practice, branch protection, and
+    more, aggregated into one number by a signal scori doesn't compute
+    itself. None when the project hasn't been scanned by Scorecard's own
+    crawler (common for smaller packages — not an error) or the API is
+    unreachable. Deliberately never factored into the 0-100 friction
+    score: it's a supplementary signal shown alongside the score, not
+    merged into it, so a missing value can never fabricate risk for a
+    dependency scori simply has no data for."""
+    owner_repo = f"{owner}/{repo}"
+    cached = _scorecard_cache_read(owner_repo)
+    if cached is not None:
+        score = cached.get("score")
+        return float(score) if score is not None else None
+
+    try:
+        r = requests.get(f"{_SCORECARD_API_BASE}/{owner}/{repo}", timeout=10)
+    except requests.RequestException:
+        return None
+    if r.status_code == 404:
+        _scorecard_cache_write(owner_repo, {"score": None})
+        return None
+    if not r.ok:
+        return None
+    try:
+        score = r.json().get("score")
+    except ValueError:
+        return None
+    score_val = float(score) if isinstance(score, (int, float)) else None
+    _scorecard_cache_write(owner_repo, {"score": score_val})
+    return score_val
+
+
 def _extract_owner_repo(pypi: dict[str, Any]) -> tuple[str, str] | None:
     urls = (pypi.get("info") or {}).get("project_urls") or {}
     for value in urls.values():
@@ -355,6 +417,7 @@ def _gather(package: str) -> dict[str, Any]:
         "pypi": pypi,
         "releases": releases,
         "changelog": changelog,
+        "owner_repo": owner_repo,
     }
     _cache_write(package, payload)
     return payload
@@ -560,11 +623,14 @@ def compute(
             cve_current=-1,
             cve_latest=-1,
             cwe_ids=[],
+            scorecard_score=None,
         )
 
     pypi: dict[str, Any] = data["pypi"]
     releases: list[dict[str, Any]] = data["releases"]
     changelog: str = data.get("changelog") or ""
+    owner_repo = data.get("owner_repo")
+    scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
 
     latest = (pypi.get("info") or {}).get("version") or "0.0.0"
     current = _current_version_from_spec(dep["version_spec"], dep["name"], project_root)
@@ -629,4 +695,5 @@ def compute(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=scorecard_score,
     )

@@ -372,4 +372,5 @@ def compute_ruby(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=None,
     )

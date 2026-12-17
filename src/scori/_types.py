@@ -27,3 +27,4 @@ class FrictionResult(TypedDict):
     cve_current: int  # vuln count in current version (-1 = version unresolved)
     cve_latest: int  # vuln count in latest version
     cwe_ids: list[str]  # CWE weakness IDs found in current version (e.g. ["CWE-79"])
+    scorecard_score: float | None  # OpenSSF Scorecard 0-10 (None = not available)

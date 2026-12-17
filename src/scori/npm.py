@@ -35,6 +35,7 @@ from .friction import (
     _fetch_github_changelog,
     _fetch_github_releases,
     _fetch_osv,
+    _fetch_scorecard_score,
     _label,
     _scan_breaking,
     _version_jump,
@@ -367,6 +368,7 @@ def _fetch_npm(package: str, project_root: Path | None = None) -> dict[str, Any]
         },
         "releases": releases,
         "changelog": changelog,
+        "owner_repo": owner_repo,
     }
     _npm_cache_write(package, payload)
     return payload
@@ -423,11 +425,14 @@ def compute_npm(
             cve_current=-1,
             cve_latest=-1,
             cwe_ids=[],
+            scorecard_score=None,
         )
 
     npm: dict[str, Any] = data["npm"]
     releases: list[dict[str, Any]] = data["releases"]
     changelog: str = data.get("changelog") or ""
+    owner_repo = data.get("owner_repo")
+    scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
 
     dist_tags = npm.get("dist-tags") or {}
     latest = str(dist_tags.get("latest") or "0.0.0")
@@ -480,4 +485,5 @@ def compute_npm(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=scorecard_score,
     )

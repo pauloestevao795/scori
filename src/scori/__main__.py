@@ -141,6 +141,13 @@ def _fmt_cves(current: int, latest: int) -> str:
     return f"[yellow]→ {latest}[/]"  # new CVE appeared in latest
 
 
+def _fmt_scorecard(score: float | None) -> str:
+    """OpenSSF Scorecard's 0-10 project health score, or "—" when scori has
+    no data for this dependency (not GitHub-hosted, or never scanned by
+    Scorecard's own crawler — not an error)."""
+    return "—" if score is None else f"{score:.1f}"
+
+
 def _format_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — friction scores")
     table.add_column("Package", overflow="fold")
@@ -150,6 +157,7 @@ def _format_table(results: list[FrictionResult]) -> None:
     table.add_column("Score", justify="right")
     table.add_column("Label")
     table.add_column("Vuln", justify="center")
+    table.add_column("Scorecard", justify="right")
     color_map = {
         "Low": "green",
         "Medium": "yellow",
@@ -167,6 +175,7 @@ def _format_table(results: list[FrictionResult]) -> None:
             f"[{color}]{r['score']}[/]",
             f"[{color}]{r['label']}[/]",
             _fmt_cves(r["cve_current"], r["cve_latest"]),
+            _fmt_scorecard(r["scorecard_score"]),
         )
     console.print(table)
 
@@ -196,8 +205,8 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
             f"exceeded threshold {threshold}:** {names}\n\n"
         )
     rows = [
-        "| Package | Current | Latest | Jump | Score | Label | Vuln |",
-        "|---------|---------|--------|------|------:|-------|:----:|",
+        "| Package | Current | Latest | Jump | Score | Label | Vuln | Scorecard |",
+        "|---------|---------|--------|------|------:|-------|:----:|----------:|",
     ]
     for r in results:
         emoji = label_emoji.get(r["label"], "⚪")
@@ -205,7 +214,8 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
         rows.append(
             f"| {r['name']} | {r['current_version']} | {r['latest_version']} "
             f"| {r['version_jump']} | {r['score']} "
-            f"| {emoji} {r['label']} | {cve_cell} |"
+            f"| {emoji} {r['label']} | {cve_cell} "
+            f"| {_fmt_scorecard(r['scorecard_score'])} |"
         )
     return header + "\n".join(rows)
 
@@ -215,7 +225,8 @@ def _format_html(results: list[FrictionResult]) -> str:
         f"<tr><td>{_esc(r['name'])}</td><td>{_esc(r['current_version'])}</td>"
         f"<td>{_esc(r['latest_version'])}</td><td>{_esc(r['version_jump'])}</td>"
         f"<td>{r['score']}</td><td>{_esc(r['label'])}</td>"
-        f"<td>{_esc(_fmt_cves_plain(r['cve_current'], r['cve_latest']))}</td></tr>"
+        f"<td>{_esc(_fmt_cves_plain(r['cve_current'], r['cve_latest']))}</td>"
+        f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td></tr>"
         for r in results
     )
     return (
@@ -224,7 +235,8 @@ def _format_html(results: list[FrictionResult]) -> str:
         "<h1>scori — friction scores</h1>"
         "<table border='1' cellpadding='6' cellspacing='0'>"
         "<thead><tr><th>Package</th><th>Current</th><th>Latest</th>"
-        "<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th></tr></thead>"
+        "<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th>"
+        "<th>Scorecard</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></body></html>"
     )
 
@@ -470,6 +482,7 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
             f'<td class="score-{lbl}">{r["score"]}</td>'
             f'<td class="score-{lbl}">{_esc(r["label"])}</td>'
             f"<td>{_fmt_cves_html(r['cve_current'], r['cve_latest'])}</td>"
+            f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td>"
             f"<td>{_esc(r['recommendation'])}</td>"
             f"</tr>\n"
         )
@@ -490,7 +503,8 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
 <table>
 <thead><tr>
 <th>Package</th><th>Current</th><th>Latest</th>
-<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th><th>Recommendation</th>
+<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th><th>Scorecard</th>
+<th>Recommendation</th>
 </tr></thead>
 <tbody>{rows}</tbody>
 </table>

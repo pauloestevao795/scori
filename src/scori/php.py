@@ -443,4 +443,5 @@ def compute_php(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=None,
     )

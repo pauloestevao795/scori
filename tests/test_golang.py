@@ -351,3 +351,66 @@ def test_compute_go_transitive_pts(
     # jump=major=50, transitive=3*3=9 → 59
     assert result["score"] == 59
     assert result["transitive_affected"] == 3
+
+
+# ---------------------------------------------------------------------------
+# OpenSSF Scorecard
+# ---------------------------------------------------------------------------
+
+
+@patch("scori.golang._fetch_scorecard_score")
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_includes_scorecard_score(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    mock_scorecard: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("github.com/gin-gonic/gin", "1.8.0", "Go")] = (0, 0, [])
+    _osv_cache[("github.com/gin-gonic/gin", "1.9.1", "Go")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_GO_RETURN,
+        "owner_repo": ("gin-gonic", "gin"),
+    }
+    mock_vtime.return_value = ""
+    mock_scorecard.return_value = 9.3
+
+    from scori._types import Dependency
+    dep = Dependency(
+        name="github.com/gin-gonic/gin",
+        version_spec="v1.8.0",
+        source_file="go.mod",
+    )
+    result = compute_go(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] == 9.3
+    mock_scorecard.assert_called_once_with("gin-gonic", "gin")
+
+
+@patch("scori.golang._fetch_scorecard_score")
+@patch("scori.golang._go_version_time")
+@patch("scori.golang._fetch_go")
+def test_compute_go_scorecard_none_without_owner_repo(
+    mock_fetch: Any,
+    mock_vtime: Any,
+    mock_scorecard: Any,
+    tmp_path: Path,
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("github.com/gin-gonic/gin", "1.8.0", "Go")] = (0, 0, [])
+    _osv_cache[("github.com/gin-gonic/gin", "1.9.1", "Go")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_GO_RETURN
+    mock_vtime.return_value = ""
+
+    from scori._types import Dependency
+    dep = Dependency(
+        name="github.com/gin-gonic/gin",
+        version_spec="v1.8.0",
+        source_file="go.mod",
+    )
+    result = compute_go(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] is None
+    mock_scorecard.assert_not_called()

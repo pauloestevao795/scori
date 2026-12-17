@@ -558,18 +558,24 @@ a generic `.yml`/`.yaml` suffix registration would have collided with
 Dart's exact-match `pubspec.yaml` under `--lang auto`, since whichever
 ecosystem iterates first would incorrectly claim the other's dependency.
 
-### Still open
-
-One of the original ten hasn't been picked up yet:
-
-- **Supply-chain risk signals beyond CVEs and version jumps.** Integrate
-  [OpenSSF Scorecard](https://securityscorecards.dev)'s public API (no auth
-  required, consistent with scori's no-account guarantee) or simple
-  heuristics — maintainer count, package age, time since last release — to
-  flag abandoned or newly-suspicious packages that have zero CVEs today
-  precisely because nobody's looking. This is the kind of signal that would
-  have caught several real npm/PyPI supply-chain incidents before a CVE ever
-  got filed.
+**v2.7.0 — supply-chain risk signal: OpenSSF Scorecard.** The last of the
+original ten open items. Every result now carries `scorecard_score` — a
+project's [OpenSSF Scorecard](https://securityscorecards.dev) health score
+(0-10), fetched from its public API (no auth required, consistent with
+scori's no-account guarantee) and shown as its own column. Deliberately
+**not** folded into the 0-100 friction score: Scorecard measures overall
+project hygiene (branch protection, fuzzing, pinned CI, ...), a different
+question from "is this specific version jump risky," and mixing the two
+would have silently moved every existing score. Resolving a GitHub
+`owner/repo` for a dependency only works today for the six ecosystems that
+already extract or trivially know it as part of their own changelog or
+breaking-signal detection — Python, npm, Go, Rust, Swift, and GitHub
+Actions. The other seven (Java, .NET, Ruby, PHP, Dart, Elixir, Lua) report
+`scorecard_score: null` unconditionally rather than guessing at a repo —
+honest partial coverage, same principle as the `"Unknown"` label from
+v2.5.0. A project Scorecard has never scanned caches its `null` result like
+any other fact; a network error doesn't get cached, since that's transient,
+not a fact about the project.
 
 ## Other ideas (unprioritized)
 
@@ -589,8 +595,8 @@ revisiting if one of them becomes someone's itch to scratch:
 ## How to contribute
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
-full guide. The **Still open** items above and any unchecked item in
-the version sections are good starting points.
+full guide. The **Other ideas** above and any unchecked item in the version
+sections are good starting points.
 
 Issues labelled **`good first issue`** on GitHub are the recommended starting
 point for new contributors.

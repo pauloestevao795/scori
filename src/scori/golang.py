@@ -30,6 +30,7 @@ from .friction import (
     _fetch_github_changelog,
     _fetch_github_releases,
     _fetch_osv,
+    _fetch_scorecard_score,
     _label,
     _scan_breaking,
     _version_jump,
@@ -250,6 +251,7 @@ def _fetch_go(module: str) -> dict[str, Any]:
         },
         "releases": releases,
         "changelog": changelog,
+        "owner_repo": owner_repo,
     }
     _go_cache_write(module, payload)
     return payload
@@ -310,6 +312,8 @@ def compute_go(
     go: dict[str, Any] = data["go"]
     releases: list[dict[str, Any]] = data["releases"]
     changelog: str = data.get("changelog") or ""
+    owner_repo = data.get("owner_repo")
+    scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
 
     latest = go.get("latest_version") or "0.0.0"
     current = _resolve_version_go(dep["name"], dep["version_spec"], project_root)
@@ -356,4 +360,5 @@ def compute_go(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=scorecard_score,
     )

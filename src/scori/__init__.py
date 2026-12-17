@@ -19,6 +19,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     compute_swift()   — score a single Swift (SwiftPM) dependency → FrictionResult
     compute_elixir()  — score a single Elixir (Hex.pm) dependency → FrictionResult
     compute_lua()     — score a single Lua (LuaRocks) dependency → FrictionResult
+    compute_ghactions() — score a single GitHub Actions dependency → FrictionResult
     scan()            — discover Python dependencies in a project tree
     scan_npm()        — discover npm dependencies in a project tree
     scan_go()         — discover Go dependencies in a project tree
@@ -31,6 +32,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     scan_swift()      — discover Swift (SwiftPM) dependencies in a project tree
     scan_elixir()     — discover Elixir (Hex.pm) dependencies in a project tree
     scan_lua()        — discover Lua (LuaRocks) dependencies in a project tree
+    scan_ghactions()  — discover GitHub Actions dependencies in a project tree
     scan_all()        — discover all supported ecosystems in a project tree
 """
 
@@ -39,6 +41,7 @@ from .dart import compute_dart, scan_dart
 from .dotnet import compute_dotnet, scan_dotnet
 from .elixir import compute_elixir, scan_elixir
 from .friction import compute
+from .ghactions import compute_ghactions, scan_ghactions
 from .golang import compute_go, scan_go
 from .java import compute_java, scan_java
 from .lua import compute_lua, scan_lua
@@ -49,7 +52,7 @@ from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 from .swift import compute_swift, scan_swift
 
-__version__ = "2.6.0"
+__version__ = "2.7.0"
 __all__ = [
     "__version__",
     "compute",
@@ -64,6 +67,7 @@ __all__ = [
     "compute_swift",
     "compute_elixir",
     "compute_lua",
+    "compute_ghactions",
     "scan",
     "scan_all",
     "scan_npm",
@@ -77,6 +81,7 @@ __all__ = [
     "scan_swift",
     "scan_elixir",
     "scan_lua",
+    "scan_ghactions",
     "Dependency",
     "FrictionLabel",
     "FrictionResult",

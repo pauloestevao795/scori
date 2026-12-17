@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.7.0] - 2026-12-17
+
+### Added
+
+- **OpenSSF Scorecard signal.** Every `FrictionResult` now carries a
+  `scorecard_score` field — the project's
+  [OpenSSF Scorecard](https://securityscorecards.dev/) health score
+  (0-10, from the public `api.securityscorecards.dev` API), shown as a
+  new "Scorecard" column in the table/markdown/HTML/rich-HTML reports
+  and included in JSON output. It is **purely informational and never
+  factored into the 0-100 friction score** — Scorecard measures a
+  project's overall security posture (branch protection, fuzzing, CI
+  pinning, etc.), which is a different question from "is this specific
+  version jump risky," and folding it in would have silently changed
+  every existing score. Resolving a GitHub `owner/repo` for a dependency
+  is currently only wired up for Python, npm, Go, Rust, Swift, and
+  GitHub Actions, which already extract or trivially know the GitHub
+  repository as part of their changelog/breaking-signal detection; Java,
+  .NET, Ruby, PHP, Dart, Elixir, and Lua report `scorecard_score: null`
+  unconditionally rather than guessing — honest partial coverage, same
+  principle as the `"Unknown"` label added in v2.5.0. Results are
+  disk-cached like every other registry lookup; a project Scorecard has
+  never scanned (404) caches as `null` as a stable fact, but a network
+  error doesn't get cached, since that's a transient condition, not a
+  fact about the project.
+
 ## [2.6.0] - 2026-12-16
 
 ### Added

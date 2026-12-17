@@ -29,6 +29,7 @@ from .friction import (
     _fetch_github_changelog,
     _fetch_github_releases,
     _fetch_osv,
+    _fetch_scorecard_score,
     _label,
     _scan_breaking,
     _version_jump,
@@ -246,6 +247,7 @@ def _fetch_rust(name: str) -> dict[str, Any]:
         },
         "releases": releases,
         "changelog": changelog,
+        "owner_repo": owner_repo,
     }
     _rust_cache_write(name, payload)
     return payload
@@ -286,6 +288,8 @@ def compute_rust(
     crate: dict[str, Any] = data["crate"]
     releases: list[dict[str, Any]] = data["releases"]
     changelog: str = data.get("changelog") or ""
+    owner_repo = data.get("owner_repo")
+    scorecard_score = _fetch_scorecard_score(*owner_repo) if owner_repo else None
 
     latest = crate.get("latest_version") or "0.0.0"
     current = _resolve_version_rust(dep["name"], dep["version_spec"], project_root)
@@ -339,4 +343,5 @@ def compute_rust(
         cve_current=cve_current_total,
         cve_latest=cve_latest_total,
         cwe_ids=cwe_ids,
+        scorecard_score=scorecard_score,
     )

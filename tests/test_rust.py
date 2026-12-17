@@ -370,3 +370,48 @@ def test_compute_rust_transitive_pts(mock_fetch: Any, tmp_path: Path) -> None:
     # jump=minor=25, transitive=min(15, 15)=15 → 40
     assert result["score"] == 40
     assert result["transitive_affected"] == 5
+
+
+# ---------------------------------------------------------------------------
+# OpenSSF Scorecard
+# ---------------------------------------------------------------------------
+
+
+@patch("scori.rust._fetch_scorecard_score")
+@patch("scori.rust._fetch_rust")
+def test_compute_rust_includes_scorecard_score(
+    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = {
+        **_FETCH_RUST_RETURN,
+        "owner_repo": ("serde-rs", "serde"),
+    }
+    mock_scorecard.return_value = 8.9
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] == 8.9
+    mock_scorecard.assert_called_once_with("serde-rs", "serde")
+
+
+@patch("scori.rust._fetch_scorecard_score")
+@patch("scori.rust._fetch_rust")
+def test_compute_rust_scorecard_none_without_owner_repo(
+    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_RUST_RETURN
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+
+    assert result["scorecard_score"] is None
+    mock_scorecard.assert_not_called()

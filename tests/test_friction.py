@@ -11,10 +11,12 @@ from scori.friction import (
     _cvss_weight,
     _fetch_osv,
     _fetch_osv_count,
+    _fetch_scorecard_score,
     _label,
     _osv_cache,
     _osv_raw_cache,
     _scan_breaking,
+    _scorecard_cache_path,
     _venv_version,
     _version_jump,
     _vuln_cwe_ids,
@@ -106,6 +108,50 @@ def test_compute_unresolved_latest_does_not_fabricate_major_jump(
     assert result["label"] == "Unknown"
 
 
+@patch("scori.friction._fetch_scorecard_score")
+@patch("scori.friction._gather")
+def test_compute_includes_scorecard_score(
+    mock_gather: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("requests", "2.28.0", "PyPI")] = (0, 0, [])
+    _osv_cache[("requests", "2.31.0", "PyPI")] = (0, 0, [])
+    mock_gather.return_value = {
+        "pypi": {"info": {"version": "2.31.0"}},
+        "releases": [],
+        "changelog": "",
+        "owner_repo": ("psf", "requests"),
+    }
+    mock_scorecard.return_value = 7.5
+    dep = Dependency(
+        name="requests", version_spec="==2.28.0", source_file="requirements.txt"
+    )
+    result = compute(dep, project_root=tmp_path)
+    assert result["scorecard_score"] == 7.5
+    mock_scorecard.assert_called_once_with("psf", "requests")
+
+
+@patch("scori.friction._fetch_scorecard_score")
+@patch("scori.friction._gather")
+def test_compute_scorecard_none_without_owner_repo(
+    mock_gather: Any, mock_scorecard: Any, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("some-pkg", "1.0.0", "PyPI")] = (0, 0, [])
+    _osv_cache[("some-pkg", "1.0.0", "PyPI")] = (0, 0, [])
+    mock_gather.return_value = {
+        "pypi": {"info": {"version": "1.0.0"}},
+        "releases": [],
+        "changelog": "",
+    }
+    dep = Dependency(
+        name="some-pkg", version_spec="==1.0.0", source_file="requirements.txt"
+    )
+    result = compute(dep, project_root=tmp_path)
+    assert result["scorecard_score"] is None
+    mock_scorecard.assert_not_called()
+
+
 def test_current_version_from_spec() -> None:
     assert _current_version_from_spec(">=2.31") == "2.31"
     assert _current_version_from_spec("==3.2.0") == "3.2.0"
@@ -177,6 +223,74 @@ def test_fetch_osv_count_uses_cache() -> None:
     _osv_raw_cache.clear()
     _osv_cache[("requests", "2.32.0", "PyPI")] = (3, 3, [])
     assert _fetch_osv_count("requests", "2.32.0") == 3
+
+
+# ---------------------------------------------------------------------------
+# OpenSSF Scorecard
+# ---------------------------------------------------------------------------
+
+
+@rsps.activate
+def test_fetch_scorecard_score_parses_real_score() -> None:
+    cache_path = _scorecard_cache_path("scori-test/sentinel-repo")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.securityscorecards.dev/projects/github.com/"
+        "scori-test/sentinel-repo",
+        json={"score": 7.3},
+        status=200,
+    )
+    try:
+        assert _fetch_scorecard_score("scori-test", "sentinel-repo") == 7.3
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_scorecard_score_404_not_found_caches_none() -> None:
+    """A project Scorecard's own crawler hasn't scanned is a genuine,
+    stable "no data" — unlike a transient failure, it's safe to cache."""
+    cache_path = _scorecard_cache_path("scori-test/sentinel-404")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.securityscorecards.dev/projects/github.com/"
+        "scori-test/sentinel-404",
+        status=404,
+    )
+    try:
+        assert _fetch_scorecard_score("scori-test", "sentinel-404") is None
+        assert cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+@rsps.activate
+def test_fetch_scorecard_score_network_error_not_cached() -> None:
+    cache_path = _scorecard_cache_path("scori-test/sentinel-error")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.securityscorecards.dev/projects/github.com/"
+        "scori-test/sentinel-error",
+        status=500,
+    )
+    try:
+        assert _fetch_scorecard_score("scori-test", "sentinel-error") is None
+        assert not cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+def test_fetch_scorecard_score_uses_disk_cache() -> None:
+    cache_path = _scorecard_cache_path("scori-test/sentinel-cached")
+    cache_path.unlink(missing_ok=True)
+    cache_path.write_text('{"score": 4.2}', encoding="utf-8")
+    try:
+        assert _fetch_scorecard_score("scori-test", "sentinel-cached") == 4.2
+    finally:
+        cache_path.unlink(missing_ok=True)
 
 
 @rsps.activate
