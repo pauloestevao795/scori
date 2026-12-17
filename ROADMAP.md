@@ -398,13 +398,12 @@ The 10 highest-value things to tackle next, in priority order. The first
 seven close gaps already surfaced while building v1.1 → v1.5; the last
 three are new ground the project hasn't covered yet.
 
-1. **Ship v1.11.0 to PyPI.** `pyproject.toml`/`__init__.py` are already at
-   `1.11.0` and `CHANGELOG.md` documents it, but nothing's released yet —
-   confirm the PyPI Trusted Publisher is configured for this repo (see the
-   comment at the top of `publish.yml`), push a `v1.11.0` tag, and verify
-   `pip install scori` actually resolves to it. Every other item below is
-   moot for real-world users until the Maven/security work already done
-   this session is actually installable.
+1. ✅ **Done (v2.3.0).** The PyPI Trusted Publisher was already configured
+   for this repo; pushing the `v2.3.0` tag triggered `publish.yml`, which
+   built and published successfully — `pip install scori` now resolves to
+   `2.3.0` (previously stuck at the stale `1.2.4` release, so every
+   Maven/security/registry feature shipped since was unreleased until
+   now).
 2. ✅ **Done (v1.13.0). Extend `scori update` and `scori fix` beyond
    Python.** Both commands now accept `--lang` like `friction`/`monitor`
    and read/score every ecosystem via `scan_all()` / `_compute_all()`.
