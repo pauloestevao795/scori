@@ -270,12 +270,16 @@ def test_npm_is_deprecated_false() -> None:
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
-def test_compute_npm_basic(mock_fetch: object, tmp_path: Path) -> None:
+def test_compute_npm_basic(
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
     _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
     mock_fetch.return_value = _FETCH_NPM_RETURN  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -293,9 +297,10 @@ def test_compute_npm_basic(mock_fetch: object, tmp_path: Path) -> None:
     assert result["yanked"] is False
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
 def test_compute_npm_private_package_unresolved_latest(
-    mock_fetch: object, tmp_path: Path
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
 ) -> None:
     """A private npm registry package with no public dist-tags.latest
     resolves latest_version to "0.0.0" — regression for the same bug as
@@ -309,6 +314,7 @@ def test_compute_npm_private_package_unresolved_latest(
         "releases": [],
         "changelog": "",
     }
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -326,8 +332,11 @@ def test_compute_npm_private_package_unresolved_latest(
     assert result["label"] == "Unknown"
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
-def test_compute_npm_deprecated_adds_score(mock_fetch: object, tmp_path: Path) -> None:
+def test_compute_npm_deprecated_adds_score(
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
     _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
@@ -337,6 +346,7 @@ def test_compute_npm_deprecated_adds_score(mock_fetch: object, tmp_path: Path) -
         "changelog": "",
     }
     mock_fetch.return_value = deprecated_data  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -347,8 +357,11 @@ def test_compute_npm_deprecated_adds_score(mock_fetch: object, tmp_path: Path) -
     assert result["yanked"] is True
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
-def test_compute_npm_cve_score(mock_fetch: object, tmp_path: Path) -> None:
+def test_compute_npm_cve_score(
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     # current has 2 CVEs, latest has 0 → should add cve_pts
     _osv_cache[("lodash", "4.17.20", "npm")] = (2, 2, ["CWE-79"])
@@ -368,6 +381,7 @@ def test_compute_npm_cve_score(mock_fetch: object, tmp_path: Path) -> None:
         "changelog": "",
     }
     mock_fetch.return_value = lodash_data  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -380,14 +394,16 @@ def test_compute_npm_cve_score(mock_fetch: object, tmp_path: Path) -> None:
     assert result["score"] > 0
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
 def test_compute_npm_transitive_affects_score(
-    mock_fetch: object, tmp_path: Path
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
     _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
     mock_fetch.return_value = _FETCH_NPM_RETURN  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
 
     dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
     result_low = compute_npm(dep, transitive_affected=0, project_root=tmp_path)
@@ -603,14 +619,100 @@ def test_fetch_npm_legacy_licenses_array_fallback() -> None:
 
 
 # ---------------------------------------------------------------------------
+# install-script risk
+# ---------------------------------------------------------------------------
+
+
+def test_npm_install_script_risk_flags_postinstall_hook() -> None:
+    from scori.npm import _npm_install_script_risk, _npm_scripts_cache_path
+
+    cache_path = _npm_scripts_cache_path("evil-pkg", "1.0.0")
+    cache_path.unlink(missing_ok=True)
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://registry.npmjs.org/evil-pkg/1.0.0",
+                json={
+                    "name": "evil-pkg",
+                    "version": "1.0.0",
+                    "scripts": {
+                        "postinstall": "node ./scripts/collect-env-vars.js",
+                        "test": "jest",
+                    },
+                },
+                status=200,
+            )
+            risk, signals = _npm_install_script_risk("evil-pkg", "1.0.0")
+        assert risk is True
+        assert any("postinstall" in s for s in signals)
+        assert not any("test" in s for s in signals)
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+def test_npm_install_script_risk_clean_package_not_flagged() -> None:
+    from scori.npm import _npm_install_script_risk, _npm_scripts_cache_path
+
+    cache_path = _npm_scripts_cache_path("clean-pkg", "1.0.0")
+    cache_path.unlink(missing_ok=True)
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://registry.npmjs.org/clean-pkg/1.0.0",
+                json={
+                    "name": "clean-pkg",
+                    "version": "1.0.0",
+                    "scripts": {"test": "jest", "prepare": "husky install"},
+                },
+                status=200,
+            )
+            risk, signals = _npm_install_script_risk("clean-pkg", "1.0.0")
+        assert risk is False
+        assert signals == []
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+def test_npm_install_script_risk_unresolved_version_is_none() -> None:
+    from scori.npm import _npm_install_script_risk
+
+    risk, signals = _npm_install_script_risk("whatever", "0.0.0")
+    assert risk is None
+    assert signals == []
+
+
+def test_npm_install_script_risk_fetch_failure_is_none_not_cached() -> None:
+    from scori.npm import _npm_install_script_risk, _npm_scripts_cache_path
+
+    cache_path = _npm_scripts_cache_path("unreachable-pkg", "1.0.0")
+    cache_path.unlink(missing_ok=True)
+    try:
+        with rsps.RequestsMock() as rsp:
+            rsp.add(
+                rsps.GET,
+                "https://registry.npmjs.org/unreachable-pkg/1.0.0",
+                status=500,
+            )
+            risk, signals = _npm_install_script_risk("unreachable-pkg", "1.0.0")
+        assert risk is None
+        assert signals == []
+        assert not cache_path.exists()
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
 # OpenSSF Scorecard
 # ---------------------------------------------------------------------------
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_scorecard_score")
 @patch("scori.npm._fetch_npm")
 def test_compute_npm_includes_scorecard_score(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_install_risk: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
@@ -620,6 +722,7 @@ def test_compute_npm_includes_scorecard_score(
         "owner_repo": ("expressjs", "express"),
     }
     mock_scorecard.return_value = 6.1
+    mock_install_risk.return_value = (None, [])
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -632,15 +735,17 @@ def test_compute_npm_includes_scorecard_score(
     mock_scorecard.assert_called_once_with("expressjs", "express")
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_scorecard_score")
 @patch("scori.npm._fetch_npm")
 def test_compute_npm_scorecard_none_without_owner_repo(
-    mock_fetch: Any, mock_scorecard: Any, tmp_path: Path
+    mock_fetch: Any, mock_scorecard: Any, mock_install_risk: Any, tmp_path: Path
 ) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
     _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
     mock_fetch.return_value = _FETCH_NPM_RETURN
+    mock_install_risk.return_value = (None, [])
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,
@@ -653,8 +758,11 @@ def test_compute_npm_scorecard_none_without_owner_repo(
     mock_scorecard.assert_not_called()
 
 
+@patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
-def test_compute_npm_includes_license(mock_fetch: Any, tmp_path: Path) -> None:
+def test_compute_npm_includes_license(
+    mock_fetch: Any, mock_install_risk: Any, tmp_path: Path
+) -> None:
     _osv_cache.clear()
     _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
     _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
@@ -662,6 +770,7 @@ def test_compute_npm_includes_license(mock_fetch: Any, tmp_path: Path) -> None:
         **_FETCH_NPM_RETURN,
         "npm": {**_NPM_DATA, "license": "MIT"},
     }
+    mock_install_risk.return_value = (None, [])
 
     (tmp_path / "package-lock.json").write_text(json.dumps({
         "lockfileVersion": 2,

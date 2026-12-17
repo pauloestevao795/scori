@@ -29,6 +29,8 @@ def _result(**overrides: object) -> FrictionResult:
         "scorecard_score": None,
         "license": None,
         "license_incompatible": None,
+        "install_script_risk": None,
+        "install_script_signals": [],
     }
     base.update(overrides)  # type: ignore[typeddict-item]
     return base

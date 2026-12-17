@@ -365,4 +365,6 @@ def compute_go(
         scorecard_score=scorecard_score,
         license=license_id,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

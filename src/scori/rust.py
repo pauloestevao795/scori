@@ -362,4 +362,6 @@ def compute_rust(
         scorecard_score=scorecard_score,
         license=_rust_license(crate, current),
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

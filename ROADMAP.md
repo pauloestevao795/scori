@@ -691,20 +691,40 @@ This closes out the three-item "Other ideas" backlog below — nothing is
 currently queued there. New ideas are welcome via issues/discussions; see
 "How to contribute".
 
+**v2.11.0 — risky install-script signal.** The first of ten ideas
+promoted from "Other ideas" below. Every result now carries an
+`install_script_risk` field (`true`/`false` once checked, `null` when
+this ecosystem has no verifiable signal at all) and an
+`install_script_signals` list with the specific finding(s) — flagging a
+dependency whose install mechanism can run arbitrary code, the exact
+mechanism behind real incidents like `node-ipc` (2022) and `event-stream`
+(2018). Like `scorecard_score` and `license`, never folded into the
+0-100 friction score. Deliberately scoped to the two ecosystems where
+this is a real, checkable fact rather than a guess: npm flags a
+`preinstall`/`install`/`postinstall` lifecycle hook present in the
+current version's own manifest (the three hooks that actually run on a
+consumer's `npm install`, unlike `prepare`/`test`), capturing the script
+text itself in `install_script_signals`; Python flags a version published
+to PyPI with no `bdist_wheel` at all, only an sdist — installing it forces
+pip to run the package's build backend locally (classically `setup.py
+build`, capable of arbitrary code) rather than installing a prebuilt
+wheel verbatim. The other eleven ecosystems (Go, Rust, Java, .NET, Ruby,
+PHP, Dart, Swift, Elixir, Lua, GitHub Actions, Docker) always report
+`install_script_risk: null` — most compile from source with no
+lifecycle-hook concept at install time at all, and for the rest, checking
+would require an extra, expensive fetch scori doesn't attempt. `null`
+here means "not checked," never "confirmed safe."
+
 ## Other ideas (unprioritized)
 
-Ten ideas approved for the next push after v2.10.0, queued here until
+Nine ideas approved for the next push after v2.11.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.10.0 trio just went through):
+lifecycle the v2.8.0–v2.11.0 run just went through):
 
 - **Typosquat detection** — flag a dependency whose name is suspiciously
   similar to a much more popular package in the same ecosystem (e.g.
   `reqeusts` vs. `requests`), a known real-world supply-chain attack
   vector, cross-ecosystem.
-- **Risky install-script signal** — flag a package with an npm
-  `postinstall`/`preinstall` lifecycle hook or a Python `setup.py` running
-  arbitrary code at install time (the exact mechanism behind incidents
-  like `node-ipc` and `event-stream`).
 - **Policy engine (`scori check`)** — combined rules beyond today's
   single `--ci`/`--threshold` gate (e.g. "fail if Critical *and* an
   unresolved CVE", "warn if license-incompatible"), configurable via

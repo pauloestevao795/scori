@@ -57,6 +57,14 @@ def to_cyclonedx(results: list[FrictionResult]) -> dict[str, Any]:
                     "name": "scori:breaking-signals",
                     "value": str(len(r["breaking_signals"])),
                 },
+                {
+                    "name": "scori:install-script-risk",
+                    "value": (
+                        "unknown"
+                        if r["install_script_risk"] is None
+                        else str(r["install_script_risk"]).lower()
+                    ),
+                },
             ],
         }
         licenses = _cyclonedx_licenses(r["license"])

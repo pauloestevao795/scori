@@ -361,4 +361,6 @@ def compute_elixir(
         scorecard_score=None,
         license=data.get("license"),
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

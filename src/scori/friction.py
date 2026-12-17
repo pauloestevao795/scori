@@ -408,6 +408,37 @@ def _pypi_license(pypi: dict[str, Any]) -> str | None:
     return raw or None
 
 
+def _pypi_install_script_risk(
+    pypi: dict[str, Any], current: str
+) -> tuple[bool | None, list[str]]:
+    """Whether installing the current version runs arbitrary code.
+
+    A published `bdist_wheel` is installed verbatim — no code runs. A
+    version published *only* as an sdist forces pip to invoke the
+    package's build backend locally (classically `setup.py build`, which
+    can execute anything) to produce a wheel before installing it. This is
+    the honest, checkable distinction scori can make from data it already
+    fetches — not an attempt to actually inspect `setup.py` content (which
+    would require downloading and parsing the sdist) or to assume a
+    `pyproject.toml`-declared backend is automatically safe (a build
+    backend can run arbitrary code regardless of which file declares it).
+    `None` means scori has no release file list to check against at all
+    (current version unresolved, or not found in PyPI's own release
+    metadata) — not a claim that the package is safe.
+    """
+    if current == "0.0.0":
+        return None, []
+    rels = (pypi.get("releases") or {}).get(current) or []
+    if not rels:
+        return None, []
+    if any(r.get("packagetype") == "bdist_wheel" for r in rels):
+        return False, []
+    return True, [
+        "no prebuilt wheel for the current version — installs from sdist, "
+        "running the package's build backend"
+    ]
+
+
 def _github_license_cache_path(owner_repo: str) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", owner_repo.lower())
@@ -714,6 +745,8 @@ def compute(
             scorecard_score=None,
             license=None,
             license_incompatible=None,
+            install_script_risk=None,
+            install_script_signals=[],
         )
 
     pypi: dict[str, Any] = data["pypi"]
@@ -769,6 +802,9 @@ def compute(
     if latest == "0.0.0":
         score = 0
     label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
+    install_script_risk, install_script_signals = _pypi_install_script_risk(
+        pypi, current
+    )
 
     return FrictionResult(
         name=dep["name"],
@@ -788,4 +824,6 @@ def compute(
         scorecard_score=scorecard_score,
         license=_pypi_license(pypi),
         license_incompatible=None,
+        install_script_risk=install_script_risk,
+        install_script_signals=install_script_signals,
     )

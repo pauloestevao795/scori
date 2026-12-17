@@ -29,6 +29,8 @@ def _result(name: str = "pkg", license: str | None = None) -> FrictionResult:
         scorecard_score=None,
         license=license,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
 
 

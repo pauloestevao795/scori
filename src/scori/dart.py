@@ -357,4 +357,6 @@ def compute_dart(
         scorecard_score=None,
         license=_fetch_dart_license(dep["name"]),
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

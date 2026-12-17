@@ -30,6 +30,8 @@ def _result(name: str, score: int = 10) -> FrictionResult:
         scorecard_score=None,
         license=None,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
 
 

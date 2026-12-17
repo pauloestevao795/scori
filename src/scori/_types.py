@@ -30,3 +30,5 @@ class FrictionResult(TypedDict):
     scorecard_score: float | None  # OpenSSF Scorecard 0-10 (None = not available)
     license: str | None  # raw license identifier/expression from the registry
     license_incompatible: bool | None  # True = flagged vs. project's own license
+    install_script_risk: bool | None  # True = can run code at install time; None = n/a
+    install_script_signals: list[str]  # human-readable findings behind the flag above

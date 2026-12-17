@@ -165,15 +165,16 @@ scori friction --path .   # every supported ecosystem, one table
 
 ```text
                                   scori — friction scores
-┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬───────────┬────────────────┐
-│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard │ License        │
-├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼───────────┼────────────────┤
-│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1    │ BSD-3-Clause   │
-│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8    │ MIT            │
-│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —     │ Apache-2.0     │
-│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3    │ Apache-2.0     │
-│ gpl-lib      │ 1.0.0   │ 1.2.0   │ minor │  25   │ Low      │    —    │     —     │ ⚠ GPL-3.0-only │
-└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴───────────┴────────────────┘
+┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬───────────┬────────────────┬─────────┐
+│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard │ License        │ Install │
+├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼───────────┼────────────────┼─────────┤
+│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1    │ BSD-3-Clause   │    —    │
+│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8    │ MIT            │    —    │
+│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —     │ Apache-2.0     │    —    │
+│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3    │ Apache-2.0     │    —    │
+│ gpl-lib      │ 1.0.0   │ 1.2.0   │ minor │  25   │ Low      │    —    │     —     │ ⚠ GPL-3.0-only │    —    │
+│ native-addon │ 2.0.0   │ 2.1.0   │ minor │  15   │ Low      │    —    │    7.2    │ MIT            │    ⚠    │
+└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴───────────┴────────────────┴─────────┘
 ```
 
 The **Vuln** column shows known vulnerabilities in your current version and whether they are fixed in the latest release:
@@ -185,6 +186,8 @@ The **Vuln** column shows known vulnerabilities in your current version and whet
 The **Scorecard** column shows the project's [OpenSSF Scorecard](https://securityscorecards.dev) health score (0–10, higher is better) — purely informational, not folded into the friction score itself. `—` means scori couldn't resolve a GitHub repository for this dependency, or Scorecard has never scanned it; see [How it works](#how-it-works) for which ecosystems this is currently wired up for.
 
 The **License** column shows the dependency's license as reported by its own registry — also purely informational, never folded into the friction score. A `⚠` marker flags a dependency whose license looks incompatible with the scanning project's own license (by default: a copyleft dependency — GPL/AGPL — pulled into a permissive project); `—` means scori has no license data for this dependency. See [License compliance](#license-compliance) for the full policy and how to configure it.
+
+The **Install** column flags a dependency whose install mechanism can run arbitrary code at install time — the same mechanism behind real incidents like `node-ipc` (2022) and `event-stream` (2018). `⚠` means scori found a reason to flag it; `—` covers both "checked and clear" and "this ecosystem has no verifiable signal to check." See [Install-script risk](#install-script-risk) below.
 
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
@@ -265,6 +268,17 @@ deny = ["GPL-3.0-only", "AGPL-3.0-only"]  # always flag these, regardless of cat
 ```
 
 Per-ecosystem license coverage is honest and partial, same principle as the Scorecard column: Python, npm, Rust, Ruby, PHP, Dart (via pub.dev's `/score` tags), Elixir, and NuGet (via the catalog entry's `licenseExpression`/`licenseUrl`) all resolve a real license most of the time; Go, Swift, and GitHub Actions resolve it from GitHub's own license detector for github.com-hosted repositories; Java resolves it from the dependency's own POM (not the parent chain, so artifacts that only declare `<licenses>` on a parent — Spring Boot's own modules, for instance — report `license: null`); Lua/LuaRocks has no license data at all in its aggregated manifest and always reports `license: null`. Docker always reports `license: null` as well, because a container base image isn't a single licensed package — the question doesn't apply, the same reasoning as its `scorecard_score`.
+
+### Install-script risk
+
+Every dependency also carries an `install_script_risk` field (`true`/`false` once checked, `null` when this ecosystem has no verifiable signal at all) and an `install_script_signals` list with the specific finding(s) behind the flag. Like `license_incompatible`, this is purely informational and never folded into the friction score.
+
+This is deliberately scoped to the two ecosystems where the signal is real and checkable from data scori already fetches — it is not a best-effort guess everywhere:
+
+- **npm**: flagged when the current version's own manifest declares a `preinstall`, `install`, or `postinstall` lifecycle script — the three hooks that run automatically on a consumer's `npm install` (unlike `prepare`/`test`, which don't). The actual script command is included in `install_script_signals`, truncated to 80 characters.
+- **Python**: flagged when the current version was published to PyPI with no `bdist_wheel` file at all, only an sdist — installing it forces pip to run the package's build backend locally (classically `setup.py build`, capable of arbitrary code) instead of installing a prebuilt wheel verbatim. scori doesn't inspect `setup.py` content itself (that would require downloading and parsing the sdist); the absence of a wheel is the honest, checkable proxy.
+
+Every other ecosystem — Go, Rust, Java, .NET, Ruby, PHP, Dart, Swift, Elixir, Lua, GitHub Actions, Docker — always reports `install_script_risk: null`. Most of them compile from source or have no lifecycle-hook concept at install time at all; for the rest, checking would require an extra, expensive fetch scori doesn't attempt. `null` here means "not checked," never "confirmed safe."
 
 ### Version resolution
 
@@ -414,7 +428,7 @@ print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`, `install_script_risk`, `install_script_signals`.
 
 ---
 

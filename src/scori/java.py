@@ -1055,4 +1055,6 @@ def compute_java(
         scorecard_score=None,
         license=_java_license(group, artifact, latest) if latest != "0.0.0" else None,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

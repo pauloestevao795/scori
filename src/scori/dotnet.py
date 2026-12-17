@@ -363,4 +363,6 @@ def compute_dotnet(
         scorecard_score=None,
         license=license_id,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

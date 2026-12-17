@@ -231,6 +231,78 @@ def _npm_cache_write(package: str, payload: dict[str, Any]) -> None:
     path.chmod(0o600)
 
 
+def _npm_scripts_cache_path(package: str, version: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.\-]", "_", f"{package}_{version}")
+    return CACHE_DIR / f"npmscripts_{safe}.json"
+
+
+def _npm_scripts_cache_read(package: str, version: str) -> dict[str, Any] | None:
+    path = _npm_scripts_cache_path(package, version)
+    if not path.exists():
+        return None
+    if time.time() - path.stat().st_mtime > CACHE_TTL_SECONDS:
+        return None
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return None
+
+
+def _npm_scripts_cache_write(
+    package: str, version: str, payload: dict[str, Any]
+) -> None:
+    path = _npm_scripts_cache_path(package, version)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    path.chmod(0o600)
+
+
+_INSTALL_HOOK_SCRIPTS = ("preinstall", "install", "postinstall")
+
+
+def _npm_install_script_risk(
+    package: str, version: str, project_root: Path | None = None
+) -> tuple[bool | None, list[str]]:
+    """Whether installing `package@version` runs a lifecycle hook that can
+    execute arbitrary code at install time — the exact mechanism behind
+    real incidents like node-ipc (2022) and event-stream (2018). Only
+    `preinstall`, `install`, and `postinstall` run automatically on a
+    consumer's `npm install` (unlike e.g. `prepare`/`test`, which don't),
+    per npm's own lifecycle-script documentation. One extra per-version
+    registry request, cached separately from the main per-package payload
+    since it's keyed by version, not by package. `None` means the
+    per-version manifest couldn't be fetched at all — not a claim that the
+    package is safe.
+    """
+    if version == "0.0.0":
+        return None, []
+    cached = _npm_scripts_cache_read(package, version)
+    if cached is None:
+        registry = _npm_registry_for(package, project_root)
+        base_url = registry.url if registry is not None else "https://registry.npmjs.org"
+        headers = {}
+        if registry is not None and registry.token:
+            headers["Authorization"] = f"Bearer {registry.token}"
+        try:
+            r = requests.get(
+                f"{base_url}/{package}/{version}", headers=headers, timeout=10
+            )
+            r.raise_for_status()
+            raw_scripts = cast(dict[str, Any], r.json()).get("scripts")
+        except (requests.RequestException, ValueError):
+            return None, []
+        cached = {"scripts": raw_scripts if isinstance(raw_scripts, dict) else {}}
+        _npm_scripts_cache_write(package, version, cached)
+
+    scripts = cached.get("scripts") or {}
+    found = [
+        f"{hook}: {str(scripts[hook])[:80]}"
+        for hook in _INSTALL_HOOK_SCRIPTS
+        if scripts.get(hook)
+    ]
+    return (True, found) if found else (False, [])
+
+
 # ---------------------------------------------------------------------------
 # private/internal npm registry (.npmrc)
 # ---------------------------------------------------------------------------
@@ -436,6 +508,8 @@ def compute_npm(
             scorecard_score=None,
             license=None,
             license_incompatible=None,
+            install_script_risk=None,
+            install_script_signals=[],
         )
 
     npm: dict[str, Any] = data["npm"]
@@ -479,6 +553,9 @@ def compute_npm(
     if latest == "0.0.0":
         score = 0
     label, recommendation = _label(score, latest_resolved=latest != "0.0.0")
+    install_script_risk, install_script_signals = _npm_install_script_risk(
+        dep["name"], current, project_root
+    )
 
     return FrictionResult(
         name=dep["name"],
@@ -498,4 +575,6 @@ def compute_npm(
         scorecard_score=scorecard_score,
         license=npm.get("license"),
         license_incompatible=None,
+        install_script_risk=install_script_risk,
+        install_script_signals=install_script_signals,
     )

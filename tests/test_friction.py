@@ -17,6 +17,7 @@ from scori.friction import (
     _label,
     _osv_cache,
     _osv_raw_cache,
+    _pypi_install_script_risk,
     _pypi_license,
     _scan_breaking,
     _scorecard_cache_path,
@@ -203,6 +204,42 @@ def test_pypi_license_skips_generic_osi_approved_classifier() -> None:
 
 def test_pypi_license_none_when_nothing_available() -> None:
     assert _pypi_license({"info": {}}) is None
+
+
+def test_pypi_install_script_risk_flags_sdist_only_release() -> None:
+    pypi = {
+        "releases": {
+            "2.31.0": [{"packagetype": "sdist", "filename": "requests-2.31.0.tar.gz"}],
+        }
+    }
+    risk, signals = _pypi_install_script_risk(pypi, "2.31.0")
+    assert risk is True
+    assert "sdist" in signals[0]
+
+
+def test_pypi_install_script_risk_not_flagged_with_wheel() -> None:
+    pypi = {
+        "releases": {
+            "2.31.0": [
+                {"packagetype": "sdist", "filename": "requests-2.31.0.tar.gz"},
+                {
+                    "packagetype": "bdist_wheel",
+                    "filename": "requests-2.31.0-py3-none-any.whl",
+                },
+            ],
+        }
+    }
+    risk, signals = _pypi_install_script_risk(pypi, "2.31.0")
+    assert risk is False
+    assert signals == []
+
+
+def test_pypi_install_script_risk_unresolved_current_is_none() -> None:
+    assert _pypi_install_script_risk({"releases": {}}, "0.0.0") == (None, [])
+
+
+def test_pypi_install_script_risk_no_release_metadata_is_none() -> None:
+    assert _pypi_install_script_risk({"releases": {}}, "1.2.3") == (None, [])
 
 
 def test_fetch_github_license_parses_spdx_id() -> None:

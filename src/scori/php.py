@@ -452,4 +452,6 @@ def compute_php(
         scorecard_score=None,
         license=(data.get("license_by_version") or {}).get(current),
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )

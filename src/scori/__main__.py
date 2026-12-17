@@ -165,6 +165,18 @@ def _fmt_license_plain(license_id: str | None, incompatible: bool | None) -> str
     return f"⚠ {license_id}" if incompatible else license_id
 
 
+def _fmt_install_script(risk: bool | None) -> str:
+    """Whether installing this dependency can run arbitrary code (an npm
+    lifecycle hook, or a Python sdist with no prebuilt wheel) — "—" when
+    checked-and-clear or not applicable to this ecosystem (`None`), a
+    warning marker when flagged. See install_script_signals for details."""
+    return "[red]⚠[/]" if risk else "—"
+
+
+def _fmt_install_script_plain(risk: bool | None) -> str:
+    return "⚠" if risk else "—"
+
+
 def _format_table(results: list[FrictionResult]) -> None:
     table = Table(title="scori — friction scores")
     table.add_column("Package", overflow="fold")
@@ -176,6 +188,7 @@ def _format_table(results: list[FrictionResult]) -> None:
     table.add_column("Vuln", justify="center")
     table.add_column("Scorecard", justify="right")
     table.add_column("License")
+    table.add_column("Install", justify="center")
     color_map = {
         "Low": "green",
         "Medium": "yellow",
@@ -195,6 +208,7 @@ def _format_table(results: list[FrictionResult]) -> None:
             _fmt_cves(r["cve_current"], r["cve_latest"]),
             _fmt_scorecard(r["scorecard_score"]),
             _fmt_license(r["license"], r["license_incompatible"]),
+            _fmt_install_script(r["install_script_risk"]),
         )
     console.print(table)
 
@@ -225,9 +239,9 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
         )
     rows = [
         "| Package | Current | Latest | Jump | Score | Label | Vuln | Scorecard "
-        "| License |",
+        "| License | Install |",
         "|---------|---------|--------|------|------:|-------|:----:|----------:"
-        "|---------|",
+        "|---------|:-------:|",
     ]
     for r in results:
         emoji = label_emoji.get(r["label"], "⚪")
@@ -237,7 +251,8 @@ def _format_markdown(results: list[FrictionResult], threshold: int = 75) -> str:
             f"| {r['version_jump']} | {r['score']} "
             f"| {emoji} {r['label']} | {cve_cell} "
             f"| {_fmt_scorecard(r['scorecard_score'])} "
-            f"| {_fmt_license_plain(r['license'], r['license_incompatible'])} |"
+            f"| {_fmt_license_plain(r['license'], r['license_incompatible'])} "
+            f"| {_fmt_install_script_plain(r['install_script_risk'])} |"
         )
     return header + "\n".join(rows)
 
@@ -250,6 +265,7 @@ def _format_html(results: list[FrictionResult]) -> str:
         f"<td>{_esc(_fmt_cves_plain(r['cve_current'], r['cve_latest']))}</td>"
         f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td>"
         f"<td>{_esc(_fmt_license_plain(r['license'], r['license_incompatible']))}</td>"
+        f"<td>{_esc(_fmt_install_script_plain(r['install_script_risk']))}</td>"
         "</tr>"
         for r in results
     )
@@ -260,7 +276,7 @@ def _format_html(results: list[FrictionResult]) -> str:
         "<table border='1' cellpadding='6' cellspacing='0'>"
         "<thead><tr><th>Package</th><th>Current</th><th>Latest</th>"
         "<th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th>"
-        "<th>Scorecard</th><th>License</th></tr></thead>"
+        "<th>Scorecard</th><th>License</th><th>Install</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></body></html>"
     )
 
@@ -510,6 +526,7 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
             f"<td>{_esc(_fmt_scorecard(r['scorecard_score']))}</td>"
             f"<td>{_esc(_fmt_license_plain(r['license'], r['license_incompatible']))}"
             f"</td>"
+            f"<td>{_esc(_fmt_install_script_plain(r['install_script_risk']))}</td>"
             f"<td>{_esc(r['recommendation'])}</td>"
             f"</tr>\n"
         )
@@ -531,7 +548,7 @@ def _build_rich_html(results: list[FrictionResult], path: str) -> str:
 <thead><tr>
 <th>Package</th><th>Current</th><th>Latest</th>
 <th>Jump</th><th>Score</th><th>Label</th><th>Vuln</th><th>Scorecard</th>
-<th>License</th><th>Recommendation</th>
+<th>License</th><th>Install</th><th>Recommendation</th>
 </tr></thead>
 <tbody>{rows}</tbody>
 </table>

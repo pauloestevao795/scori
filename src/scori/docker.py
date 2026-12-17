@@ -416,6 +416,8 @@ def _unresolved_result(
         scorecard_score=None,
         license=None,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
 
 
@@ -501,6 +503,8 @@ def compute_docker(
         scorecard_score=None,
         license=None,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
 
 

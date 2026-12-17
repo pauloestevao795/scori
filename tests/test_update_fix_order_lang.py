@@ -39,6 +39,8 @@ def _result(name: str, current: str, latest: str, score: int = 10) -> FrictionRe
         scorecard_score=None,
         license=None,
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
 
 

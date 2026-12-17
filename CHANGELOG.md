@@ -4,6 +4,43 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.11.0] - 2026-12-17
+
+### Added
+
+- **Risky install-script signal.** Every `FrictionResult` now carries an
+  `install_script_risk` field (`true`/`false` once checked, `null` when
+  this ecosystem has no verifiable signal at all) and an
+  `install_script_signals` list with the specific finding(s) behind the
+  flag. Like `scorecard_score` and `license`, **neither field is factored
+  into the 0-100 friction score** — this is informational only.
+  Deliberately scoped to the two ecosystems where the signal is real and
+  checkable from data scori already fetches, not a best-effort guess
+  everywhere:
+  - **npm**: flagged when the current version's own manifest declares a
+    `preinstall`, `install`, or `postinstall` lifecycle script — the
+    three hooks that run automatically on a consumer's `npm install`
+    (unlike `prepare`/`test`, which don't). The actual script command is
+    captured in `install_script_signals`, truncated to 80 characters. One
+    extra per-version registry request, cached separately from the main
+    per-package payload.
+  - **Python**: flagged when the current version was published to PyPI
+    with no `bdist_wheel` file at all, only an sdist — installing it
+    forces pip to run the package's build backend locally (classically
+    `setup.py build`, capable of arbitrary code) instead of installing a
+    prebuilt wheel verbatim. No new network call — reuses the release
+    file list already fetched from the PyPI JSON API.
+  - Every other ecosystem (Go, Rust, Java, .NET, Ruby, PHP, Dart, Swift,
+    Elixir, Lua, GitHub Actions, Docker) always reports
+    `install_script_risk: null` — most compile from source with no
+    lifecycle-hook concept at install time, and for the rest, checking
+    would require an extra, expensive fetch scori doesn't attempt. `null`
+    means "not checked," never "confirmed safe."
+  - Shown as a new "Install" column in table/markdown/HTML/rich-HTML
+    output, included in JSON, and added as a `scori:install-script-risk`
+    custom property in CycloneDX SBOM output (no first-class CycloneDX
+    field exists for this, unlike `licenses`).
+
 ## [2.10.0] - 2026-12-17
 
 ### Added

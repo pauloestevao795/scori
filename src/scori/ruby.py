@@ -381,4 +381,6 @@ def compute_ruby(
         scorecard_score=None,
         license=(data.get("licenses_by_version") or {}).get(current),
         license_incompatible=None,
+        install_script_risk=None,
+        install_script_signals=[],
     )
