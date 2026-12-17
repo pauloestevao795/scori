@@ -299,6 +299,52 @@ def test_compute_npm_basic(
 
 @patch("scori.npm._npm_install_script_risk")
 @patch("scori.npm._fetch_npm")
+def test_compute_npm_flags_typosquat_of_popular_package(
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("expresss", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("expresss", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_NPM_RETURN  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/expresss": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(
+        name="expresss", version_spec="^4.18.0", source_file="package.json"
+    )
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["typosquat_risk"] is True
+    assert result["typosquat_similar_to"] == "express"
+
+
+@patch("scori.npm._npm_install_script_risk")
+@patch("scori.npm._fetch_npm")
+def test_compute_npm_legitimate_package_not_flagged_as_typosquat(
+    mock_fetch: object, mock_install_risk: object, tmp_path: Path
+) -> None:
+    _osv_cache.clear()
+    _osv_cache[("express", "4.18.0", "npm")] = (0, 0, [])
+    _osv_cache[("express", "4.18.2", "npm")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_NPM_RETURN  # type: ignore[attr-defined]
+    mock_install_risk.return_value = (None, [])  # type: ignore[attr-defined]
+
+    (tmp_path / "package-lock.json").write_text(json.dumps({
+        "lockfileVersion": 2,
+        "packages": {"node_modules/express": {"version": "4.18.0"}},
+    }))
+    dep = Dependency(name="express", version_spec="^4.18.0", source_file="package.json")
+    result = compute_npm(dep, project_root=tmp_path)
+
+    assert result["typosquat_risk"] is False
+    assert result["typosquat_similar_to"] is None
+
+
+@patch("scori.npm._npm_install_script_risk")
+@patch("scori.npm._fetch_npm")
 def test_compute_npm_private_package_unresolved_latest(
     mock_fetch: object, mock_install_risk: object, tmp_path: Path
 ) -> None:

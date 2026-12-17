@@ -189,6 +189,8 @@ The **License** column shows the dependency's license as reported by its own reg
 
 The **Install** column flags a dependency whose install mechanism can run arbitrary code at install time — the same mechanism behind real incidents like `node-ipc` (2022) and `event-stream` (2018). `⚠` means scori found a reason to flag it; `—` covers both "checked and clear" and "this ecosystem has no verifiable signal to check." See [Install-script risk](#install-script-risk) below.
 
+The **Typo** column flags a dependency whose name looks like a typosquat of a much more popular package (e.g. the real malicious npm package `crossenv` impersonating `cross-env`) — purely informational, never folded into the friction score. `⚠ looks like 'X'` names the popular package it resembles; `—` covers both "checked and clear" and "this ecosystem has no reference list to check against." Scoped to npm and Python/PyPI only. See [Typosquat detection](#typosquat-detection) below.
+
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
 `scori monitor` shows only packages with a newer release available, sorted by friction score (highest first), and marks with ★ any package where updating also fixes known CVEs.
@@ -279,6 +281,14 @@ This is deliberately scoped to the two ecosystems where the signal is real and c
 - **Python**: flagged when the current version was published to PyPI with no `bdist_wheel` file at all, only an sdist — installing it forces pip to run the package's build backend locally (classically `setup.py build`, capable of arbitrary code) instead of installing a prebuilt wheel verbatim. scori doesn't inspect `setup.py` content itself (that would require downloading and parsing the sdist); the absence of a wheel is the honest, checkable proxy.
 
 Every other ecosystem — Go, Rust, Java, .NET, Ruby, PHP, Dart, Swift, Elixir, Lua, GitHub Actions, Docker — always reports `install_script_risk: null`. Most of them compile from source or have no lifecycle-hook concept at install time at all; for the rest, checking would require an extra, expensive fetch scori doesn't attempt. `null` here means "not checked," never "confirmed safe."
+
+### Typosquat detection
+
+Every dependency also carries a `typosquat_risk` field (`true`/`false` once checked, `null` when this ecosystem has no reference list to check against) and a `typosquat_similar_to` field naming the popular package it resembles when flagged. Like `install_script_risk`, this is purely informational and never folded into the friction score.
+
+scori has a hard no-account guarantee, so this can't be a live lookup against a ranking API — instead it bundles two small, *static* seed lists (a few hundred long-established names each) of popular npm and PyPI package names, hand-curated once rather than fetched live. A hand-written Levenshtein edit-distance check (no new runtime dependency) flags a name within distance 1 (names ≤ 6 characters) or 2 (longer names) of a popular name it isn't itself — tuned against real historical pairs like `reqeusts`/`requests`, `colourama`/`colorama`, and the actual malicious npm package `crossenv`/`cross-env`, while correctly not flagging a package against its own underscore/hyphen spelling variant (`python_dateutil` vs. `python-dateutil`).
+
+Scoped to npm and Python/PyPI only — by far the two ecosystems with the most documented real-world typosquatting incidents. Every other ecosystem always reports `typosquat_risk: null` — not "confirmed safe," just "no reference list to check against."
 
 ### Version resolution
 
@@ -428,7 +438,7 @@ print(result["version_jump"])    # "patch"
 print(result["recommendation"])
 ```
 
-`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`, `install_script_risk`, `install_script_signals`.
+`FrictionResult` fields: `name`, `current_version`, `latest_version`, `score`, `label`, `version_jump`, `breaking_signals`, `transitive_affected`, `months_outdated`, `yanked`, `recommendation`, `cve_current`, `cve_latest`, `cwe_ids`, `scorecard_score`, `license`, `license_incompatible`, `install_script_risk`, `install_script_signals`, `typosquat_risk`, `typosquat_similar_to`.
 
 ---
 

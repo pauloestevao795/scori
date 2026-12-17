@@ -32,3 +32,5 @@ class FrictionResult(TypedDict):
     license_incompatible: bool | None  # True = flagged vs. project's own license
     install_script_risk: bool | None  # True = can run code at install time; None = n/a
     install_script_signals: list[str]  # human-readable findings behind the flag above
+    typosquat_risk: bool | None  # True = name looks like a popular package; None = n/a
+    typosquat_similar_to: str | None  # the popular package it looks like, when flagged

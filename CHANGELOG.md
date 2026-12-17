@@ -4,6 +4,36 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.12.0] - 2026-12-17
+
+### Added
+
+- **Typosquat detection.** Every `FrictionResult` now carries a
+  `typosquat_risk` field (`true`/`false` once checked, `null` when this
+  ecosystem has no reference list at all) and a `typosquat_similar_to`
+  field naming the popular package it resembles when flagged. Like
+  `scorecard_score`/`license`/`install_script_risk`, **neither field is
+  factored into the 0-100 friction score** — informational only.
+  - New `typosquat.py` module bundles two small, static seed lists (a few
+    hundred long-established names each) of popular npm and PyPI package
+    names — a deliberately hand-curated snapshot, not a live or
+    exhaustive ranking, consistent with scori's no-account guarantee
+    (no paid/rate-limited third-party ranking API).
+  - A hand-written Levenshtein edit-distance check (no new runtime
+    dependency) flags a name within distance 1 (names ≤ 6 characters) or
+    2 (longer names) of a popular name it isn't itself — tuned against
+    real historical pairs (`reqeusts`/`requests`, `colourama`/`colorama`,
+    the actual malicious npm package `crossenv`/`cross-env`) — while
+    correctly not flagging a package against its own underscore/hyphen
+    spelling variant (`python_dateutil` vs. `python-dateutil`).
+  - Scoped to npm and Python/PyPI only — by far the two ecosystems with
+    the most documented real-world typosquatting incidents. Every other
+    ecosystem reports `typosquat_risk: null` — not "confirmed safe," just
+    "no reference list to check against."
+  - Shown as a new "Typo" column in table/markdown/HTML/rich-HTML output,
+    included in JSON, and added as a `scori:typosquat-risk` custom
+    property in CycloneDX SBOM output.
+
 ## [2.11.0] - 2026-12-17
 
 ### Added

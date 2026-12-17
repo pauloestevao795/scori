@@ -37,6 +37,7 @@ import requests
 from packaging.version import InvalidVersion, Version
 
 from ._types import Dependency, FrictionLabel, FrictionResult, VersionJump
+from .typosquat import check_typosquat
 
 CACHE_DIR = Path.home() / ".cache" / "scori"
 CACHE_TTL_SECONDS = 60 * 60  # 1 hour
@@ -722,6 +723,7 @@ def compute(
 ) -> FrictionResult:
     """Compute the FrictionResult for a dependency."""
     data = _gather(dep["name"])
+    typosquat_risk, typosquat_similar_to = check_typosquat(dep["name"], "python")
 
     if data.get("_unavailable"):
         current = _current_version_from_spec(
@@ -747,6 +749,8 @@ def compute(
             license_incompatible=None,
             install_script_risk=None,
             install_script_signals=[],
+            typosquat_risk=typosquat_risk,
+            typosquat_similar_to=typosquat_similar_to,
         )
 
     pypi: dict[str, Any] = data["pypi"]
@@ -826,4 +830,6 @@ def compute(
         license_incompatible=None,
         install_script_risk=install_script_risk,
         install_script_signals=install_script_signals,
+        typosquat_risk=typosquat_risk,
+        typosquat_similar_to=typosquat_similar_to,
     )

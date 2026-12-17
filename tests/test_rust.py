@@ -286,6 +286,25 @@ def test_compute_rust_install_script_risk_not_applicable(
 
 
 @patch("scori.rust._fetch_rust")
+def test_compute_rust_typosquat_risk_not_applicable(
+    mock_fetch: Any, tmp_path: Path
+) -> None:
+    """crates.io has no bundled popular-package reference list (scoped to
+    npm/Python only) — must be None, never a guessed False."""
+    _osv_cache.clear()
+    _osv_cache[("serde", "1.0.100", "crates.io")] = (0, 0, [])
+    _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])
+    mock_fetch.return_value = _FETCH_RUST_RETURN
+
+    from scori._types import Dependency
+    dep = Dependency(name="serde", version_spec="1.0.100", source_file="Cargo.toml")
+    result = compute_rust(dep, project_root=tmp_path)
+
+    assert result["typosquat_risk"] is None
+    assert result["typosquat_similar_to"] is None
+
+
+@patch("scori.rust._fetch_rust")
 def test_compute_rust_up_to_date(mock_fetch: Any, tmp_path: Path) -> None:
     _osv_cache.clear()
     _osv_cache[("serde", "1.0.195", "crates.io")] = (0, 0, [])

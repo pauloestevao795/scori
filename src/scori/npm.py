@@ -40,6 +40,7 @@ from .friction import (
     _scan_breaking,
     _version_jump,
 )
+from .typosquat import check_typosquat
 
 _SKIP_DIRS = frozenset({
     "node_modules", ".git", ".venv", "dist", "build",
@@ -487,6 +488,7 @@ def compute_npm(
 ) -> FrictionResult:
     """Compute FrictionResult for an npm dependency."""
     data = _fetch_npm(dep["name"], project_root=project_root)
+    typosquat_risk, typosquat_similar_to = check_typosquat(dep["name"], "npm")
 
     if data.get("_unavailable"):
         current = _resolve_version_npm(dep["name"], dep["version_spec"], project_root)
@@ -510,6 +512,8 @@ def compute_npm(
             license_incompatible=None,
             install_script_risk=None,
             install_script_signals=[],
+            typosquat_risk=typosquat_risk,
+            typosquat_similar_to=typosquat_similar_to,
         )
 
     npm: dict[str, Any] = data["npm"]
@@ -577,4 +581,6 @@ def compute_npm(
         license_incompatible=None,
         install_script_risk=install_script_risk,
         install_script_signals=install_script_signals,
+        typosquat_risk=typosquat_risk,
+        typosquat_similar_to=typosquat_similar_to,
     )

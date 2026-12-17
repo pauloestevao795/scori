@@ -715,16 +715,40 @@ lifecycle-hook concept at install time at all, and for the rest, checking
 would require an extra, expensive fetch scori doesn't attempt. `null`
 here means "not checked," never "confirmed safe."
 
+**v2.12.0 — typosquat detection.** The second of ten ideas promoted from
+"Other ideas" below. Every result now carries a `typosquat_risk` field
+(`true`/`false` once checked, `null` when this ecosystem has no reference
+list at all) and a `typosquat_similar_to` field naming the popular
+package it resembles when flagged — catching a dependency whose name is
+suspiciously close to a much more popular one, a real supply-chain attack
+vector (the actual, historical npm package `crossenv` impersonated
+`cross-env` by dropping its hyphen; `colourama` impersonated `colorama`
+on PyPI). Like `scorecard_score`/`license`/`install_script_risk`, never
+folded into the 0-100 friction score. scori has a hard no-account
+guarantee, so this can't be a live lookup against a ranking API — instead
+`typosquat.py` bundles two small, *static* seed lists (a few hundred
+long-established names each) of popular npm and PyPI package names,
+hand-curated once rather than fetched live, and is honest about that
+being a periodically-stale snapshot, not an exhaustive ranking. A plain
+Levenshtein edit-distance check (hand-written, no new runtime dependency)
+flags a name within distance 1 (names ≤ 6 characters) or 2 (longer
+names) of a popular name it isn't already — validated against the real
+`reqeusts`/`requests`, `colourama`/`colorama`, and `crossenv`/`cross-env`
+pairs above, while *not* flagging a package against its own
+underscore/hyphen spelling variant (e.g. `python_dateutil` vs.
+`python-dateutil` — PyPI itself treats those as the same name). Scoped to
+just npm and PyPI, by far the two ecosystems with the most documented
+real-world typosquatting incidents, rather than producing eleven more
+shallow, unmaintained lists; every other ecosystem reports
+`typosquat_risk: null` — not "confirmed safe," just "no reference list to
+check against."
+
 ## Other ideas (unprioritized)
 
-Nine ideas approved for the next push after v2.11.0, queued here until
+Eight ideas approved for the next push after v2.12.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.11.0 run just went through):
+lifecycle the v2.8.0–v2.12.0 run just went through):
 
-- **Typosquat detection** — flag a dependency whose name is suspiciously
-  similar to a much more popular package in the same ecosystem (e.g.
-  `reqeusts` vs. `requests`), a known real-world supply-chain attack
-  vector, cross-ecosystem.
 - **Policy engine (`scori check`)** — combined rules beyond today's
   single `--ci`/`--threshold` gate (e.g. "fail if Critical *and* an
   unresolved CVE", "warn if license-incompatible"), configurable via

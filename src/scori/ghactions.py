@@ -369,6 +369,8 @@ def compute_ghactions(
         license_incompatible=None,
         install_script_risk=None,
         install_script_signals=[],
+        typosquat_risk=None,
+        typosquat_similar_to=None,
     )
 
 

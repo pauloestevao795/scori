@@ -65,6 +65,14 @@ def to_cyclonedx(results: list[FrictionResult]) -> dict[str, Any]:
                         else str(r["install_script_risk"]).lower()
                     ),
                 },
+                {
+                    "name": "scori:typosquat-risk",
+                    "value": (
+                        "unknown"
+                        if r["typosquat_risk"] is None
+                        else str(r["typosquat_risk"]).lower()
+                    ),
+                },
             ],
         }
         licenses = _cyclonedx_licenses(r["license"])

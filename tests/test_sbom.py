@@ -25,6 +25,8 @@ def _result(
         license_incompatible=None,
         install_script_risk=None,
         install_script_signals=[],
+        typosquat_risk=None,
+        typosquat_similar_to=None,
     )
 
 
@@ -63,6 +65,16 @@ def test_to_cyclonedx_scori_properties() -> None:
     assert props["scori:version-jump"] == "minor"
     assert props["scori:latest-version"] == "1.1.0"
     assert props["scori:breaking-signals"] == "0"
+    assert props["scori:install-script-risk"] == "unknown"
+    assert props["scori:typosquat-risk"] == "unknown"
+
+
+def test_to_cyclonedx_typosquat_risk_flagged() -> None:
+    r = _result("reqeusts")
+    r["typosquat_risk"] = True
+    bom = to_cyclonedx([r])
+    props = {p["name"]: p["value"] for p in bom["components"][0]["properties"]}
+    assert props["scori:typosquat-risk"] == "true"
 
 
 def test_to_cyclonedx_cwe_ids() -> None:
