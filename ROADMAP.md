@@ -693,10 +693,47 @@ currently queued there. New ideas are welcome via issues/discussions; see
 
 ## Other ideas (unprioritized)
 
-Nothing queued right now — the three ideas that were here (Docker
-base-image tracking, license compliance, dependency-graph/blast-radius)
-all shipped above, in v2.8.0–v2.10.0. Open an issue with a proposal if
-you have one; it'll land here until it's picked up.
+Ten ideas approved for the next push after v2.10.0, queued here until
+each is picked up and promoted to its own versioned entry above (the same
+lifecycle the v2.8.0–v2.10.0 trio just went through):
+
+- **Typosquat detection** — flag a dependency whose name is suspiciously
+  similar to a much more popular package in the same ecosystem (e.g.
+  `reqeusts` vs. `requests`), a known real-world supply-chain attack
+  vector, cross-ecosystem.
+- **Risky install-script signal** — flag a package with an npm
+  `postinstall`/`preinstall` lifecycle hook or a Python `setup.py` running
+  arbitrary code at install time (the exact mechanism behind incidents
+  like `node-ipc` and `event-stream`).
+- **Policy engine (`scori check`)** — combined rules beyond today's
+  single `--ci`/`--threshold` gate (e.g. "fail if Critical *and* an
+  unresolved CVE", "warn if license-incompatible"), configurable via
+  `.scori.toml`.
+- **Multi-repo / monorepo aggregate scan** — scan several repositories or
+  paths in one run and produce one combined report, instead of one
+  `scori` invocation per repo.
+- **Cache export/import for air-gapped environments** — `scori cache
+  export`/`scori cache import` so a CI runner with no internet access can
+  reuse a cache bundle fetched elsewhere.
+- **Interactive TUI mode** — a terminal dashboard to browse friction
+  results and trigger updates interactively, instead of only static
+  table/JSON/HTML output.
+- **Batch LLM digest** — extend the existing per-package `--summarise`
+  (v0.5) into a single plain-language digest covering every pending
+  update in one run.
+- **IDE inline hints** — show a dependency's friction score next to its
+  declaration in the manifest, inside the editor. Unlike every other item
+  here, this isn't a feature of the `scori` Python package itself — it's
+  a separate editor-extension project (e.g. a VS Code extension or an
+  LSP server) that would *consume* scori's existing JSON output. Scoping
+  that project is a separate conversation before implementation starts.
+- **Auto-file issues for high-friction updates** — an alternative to
+  `scori fix` (v0.7, which opens a PR): file one issue per
+  above-threshold dependency on GitHub Issues/Jira instead.
+- **Maintainer "bus factor" signal** — active-maintainer count / commit
+  recency via the GitHub API, as its own field distinct from
+  `scorecard_score` (v2.7.0) — Scorecard measures project hygiene, not
+  abandonment risk.
 
 ## How to contribute
 
