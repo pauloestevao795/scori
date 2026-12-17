@@ -92,9 +92,30 @@ scori fix --path .
 scori fix --path . --apply
 scori fix --path . --apply --max-friction low
 
+# Which direct dependencies route through PACKAGE, and by what path
+scori graph PACKAGE --path .
+scori graph PACKAGE --path . --format json
+scori graph PACKAGE --path . --format dot | dot -Tpng -o blast-radius.png
+
 # List all detected dependencies
 scori scan --path .
 ```
+
+### Dependency graph / blast radius
+
+`scori graph PACKAGE` answers a sharper question than a bare transitive
+count: *if I touch `PACKAGE`, which of my project's own direct
+dependencies actually route through it, and by what path?* `--format
+table` (default) prints one row per affected direct dependency with its
+path; `--format json` is for scripting; `--format dot` emits Graphviz DOT
+text you can pipe into `dot`/any graph viewer — no extra runtime
+dependency required.
+
+Only ecosystems whose lockfile exposes a real reverse-dependency graph
+support this: **Python**, **npm**, **Rust**, **Ruby**, **PHP**, and
+**Elixir**. The other ecosystems (Go, Java, .NET, Dart, Swift, Lua,
+GitHub Actions, Docker) report an honest "no dependency graph available
+for this ecosystem" message instead of a guess.
 
 ### Supported manifest formats
 

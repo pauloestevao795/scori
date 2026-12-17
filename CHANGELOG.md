@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.10.0] - 2026-12-17
+
+### Added
+
+- **`scori graph` command** — dependency graph / blast-radius
+  visualization. `scori graph PACKAGE [--path .] [--lang X] [--format
+  table|json|dot]` reports which of a project's *direct* dependencies
+  route through `PACKAGE`, and by what path, instead of just a bare
+  reverse-dependency count. `--format dot` emits Graphviz DOT text with
+  no new runtime dependency — pipe it into your own `dot`/graph viewer.
+- A new `depgraph.py` module builds a forward dependency graph per
+  ecosystem by reusing each one's own lockfile-walking logic (the same
+  parsers that already produce a bare reverse-dep count for
+  `transitive_affected`, now also recording *which* package each edge
+  belongs to), then does a cycle-safe reverse BFS from the target package
+  up to the project's own direct dependencies, keeping a shortest path to
+  each one reached.
+- **Honest, verified partial coverage**: only Python, npm, Rust, Ruby,
+  PHP, and Elixir have a real reverse-dependency graph in their lockfile
+  — the only six `load_transitive_counts_<suffix>()` implementations that
+  parse one at all. `scori graph` reports "no dependency graph available
+  for this ecosystem" for the other eight (Go, Java, .NET, Dart, Swift,
+  Lua, GitHub Actions, Docker) instead of fabricating a graph.
+
 ## [2.9.0] - 2026-12-17
 
 ### Added

@@ -11,6 +11,7 @@ Available commands:
     scori history --path . [--limit N]
     scori order --path . [--stub-diff] [--lang X]
     scori fix --path . [--apply] [--max-friction LABEL] [--lang X]
+    scori graph PACKAGE --path . [--format table|json|dot] [--lang X]
 """
 
 from __future__ import annotations
@@ -942,6 +943,53 @@ def _cmd_order(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_graph(args: argparse.Namespace) -> int:
+    from .depgraph import blast_radius, to_dot, to_json
+
+    project_root = Path(args.path)
+    lang: str = args.lang
+    try:
+        result = blast_radius(args.package, lang, project_root)
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/]")
+        return 1
+
+    if not result.supported:
+        console.print(
+            f"[yellow]No dependency graph available for --lang {lang}.[/] Only "
+            "python, npm, rust, ruby, php, and elixir expose a "
+            "reverse-dependency graph in their lockfile."
+        )
+        return 1
+
+    if not result.found:
+        console.print(
+            f"[yellow]'{args.package}' was not found in the dependency graph.[/]"
+        )
+        return 1
+
+    if args.format == "json":
+        print(jsonlib.dumps(to_json(result), indent=2))
+        return 0
+    if args.format == "dot":
+        print(to_dot(result))
+        return 0
+
+    if not result.affected:
+        console.print(
+            f"[green]No direct dependency routes through '{result.target}'.[/]"
+        )
+        return 0
+
+    table = Table(title=f"scori — blast radius of {result.target}")
+    table.add_column("Direct dependency", overflow="fold")
+    table.add_column("Path")
+    for a in result.affected:
+        table.add_row(a.name, " → ".join(a.path))
+    console.print(table)
+    return 0
+
+
 def _cmd_fix(args: argparse.Namespace) -> int:
     from .fix import create_pr, current_branch
 
@@ -1263,6 +1311,32 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p_ord.set_defaults(func=_cmd_order)
+
+    p_graph = sub.add_parser(
+        "graph",
+        help=(
+            "Show which direct dependencies route through PACKAGE"
+            " (blast radius)"
+        ),
+    )
+    p_graph.add_argument("package", help="Target package name")
+    p_graph.add_argument("--path", default=".", help="Path to the target project")
+    p_graph.add_argument(
+        "--format",
+        choices=["table", "json", "dot"],
+        default="table",
+        help="Output format — dot emits Graphviz DOT text (default: table)",
+    )
+    p_graph.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
+    p_graph.set_defaults(func=_cmd_graph)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

@@ -657,20 +657,52 @@ entry in the shared `manifest_edit.py` dispatcher — Docker joins
 npm/Go/Rust/.NET/Ruby/PHP/Dart as a writable ecosystem, unlike
 Java/Swift/Elixir/Lua/GitHub Actions.
 
+**v2.10.0 — `scori graph`: dependency graph / blast-radius visualization.**
+The third and last of the three ideas promoted from "Other ideas" below.
+`transitive_affected` (every ecosystem's own
+`load_transitive_counts_<suffix>()`) only ever answered "how many other
+locked packages depend on this one" as a bare count. The new `scori graph
+PACKAGE [--path .] [--lang X] [--format table|json|dot]` command answers a
+sharper question: "if I touch `PACKAGE`, which of my project's own
+*direct* dependencies actually route through it, and by what path?" A new
+`depgraph.py` builds a forward dependency graph per ecosystem (reusing
+each one's own lockfile-walking logic — `lockfile._build_dep_graph()` for
+Python, the same block-walkers `ruby.py`/`elixir.py` already use for their
+own reverse-dep *counts*, now also recording *which* package each edge
+belongs to), reverses it, and does a cycle-safe BFS from the target up to
+every direct dependency, keeping the shortest path to each. `--format dot`
+emits Graphviz DOT text directly — no `graphviz` runtime dependency added,
+consistent with every other scori output format never requiring an extra
+install.
+
+Only six ecosystems have a real reverse-dependency graph in their
+lockfile at all — Python (`uv.lock`/`poetry.lock`), npm
+(`package-lock.json`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), PHP
+(`composer.lock`), and Elixir (`mix.lock`) — because those are the only
+six `load_transitive_counts_<suffix>()` implementations that parse one at
+all, rather than unconditionally returning `{}`. The other eight
+ecosystems (Go, Java, .NET, Dart, Swift, Lua, GitHub Actions, Docker)
+report `scori graph`'s honest "no dependency graph available for this
+ecosystem" message instead of fabricating one — the same principle behind
+every other partial-coverage signal already shipped (`scorecard_score` in
+v2.7.0, `license` in v2.8.0, Docker's always-empty CVE fields in v2.9.0).
+
+This closes out the three-item "Other ideas" backlog below — nothing is
+currently queued there. New ideas are welcome via issues/discussions; see
+"How to contribute".
+
 ## Other ideas (unprioritized)
 
-Smaller or more speculative ideas not in the top 10 above, worth
-revisiting if one of them becomes someone's itch to scratch:
-
-- **Dependency graph / "blast radius" visualization** — a rendered graph
-  of which direct dependencies a risky transitive package actually flows
-  through, instead of just a count.
+Nothing queued right now — the three ideas that were here (Docker
+base-image tracking, license compliance, dependency-graph/blast-radius)
+all shipped above, in v2.8.0–v2.10.0. Open an issue with a proposal if
+you have one; it'll land here until it's picked up.
 
 ## How to contribute
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
-full guide. The **Other ideas** above and any unchecked item in the version
-sections are good starting points.
+full guide. Any unchecked item in the version sections above, or a new
+proposal filed as an issue, is a good starting point.
 
 Issues labelled **`good first issue`** on GitHub are the recommended starting
 point for new contributors.
