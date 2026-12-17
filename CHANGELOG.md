@@ -4,6 +4,46 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.9.0] - 2026-12-17
+
+### Added
+
+- **New ecosystem: Docker base images.** A `FROM image:tag` pin in a
+  `Dockerfile`/`Dockerfile.*`/`*.dockerfile` now gets a friction score via
+  `--lang docker` (or automatically under `--lang auto`), the same way
+  GitHub Actions' `uses:` pins are scored. Data comes from the public
+  Docker Hub tags API — no auth required. `scan_docker()` correctly skips
+  multi-stage build's internal `FROM <previous-stage>` references (tracked
+  via each file's own `AS <stage>` aliases), `scratch`, and resolves
+  `ARG`-based substitution (`ARG BASE=node:18` ... `FROM ${BASE}`,
+  including `${VAR:-default}` inline defaults) when possible — skipping
+  the line entirely when a variable can't be resolved, rather than
+  guessing.
+- Docker tags aren't uniformly semver (`alpine`, `slim`, `bookworm` are
+  common non-comparable suffixes), so a tag like `18-bookworm` is split
+  into a numeric version and a flavor suffix and compared only against
+  other same-flavor tags on the repository; a tag with no numeric prefix
+  at all (`latest`, `alpine`) reports `version_jump: "unknown"`, and
+  `months_outdated` always reflects the current tag's own `last_updated`
+  timestamp from Docker Hub. An unpinned (floating `:latest`) reference is
+  flagged via the existing `breaking_signals` list rather than a fake
+  version jump. A digest-pinned reference (`image@sha256:...`) has no
+  semver to compare, exactly like a SHA-pinned GitHub Action, so
+  `version_jump` is `"unknown"` for it too.
+- Only Docker Hub (including unqualified "official" images under the
+  `library/` namespace) has a free, no-auth tag API — an image hosted on
+  `ghcr.io`, `gcr.io`, `quay.io`, or any other explicit registry reports
+  the `"Unknown"` label rather than a guessed score. OSV has no ecosystem
+  for container base images at all (confirmed live), so `cve_current`/
+  `cve_latest` are always `(0, 0)`; Scorecard and the license-compliance
+  signal (v2.8.0) both measure a repository or package, neither of which
+  a base image is, so `scorecard_score`/`license`/`license_incompatible`
+  are always `None` for this ecosystem.
+- `scori update`/`fix --apply` can rewrite a `FROM` line in place via a
+  new `manifest_edit.py` entry, including re-resolving a new digest to
+  preserve a digest pin's style — Docker is now a writable ecosystem, like
+  npm/Go/Rust/.NET/Ruby/PHP/Dart.
+
 ## [2.8.0] - 2026-12-17
 
 ### Added

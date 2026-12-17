@@ -20,6 +20,7 @@ Stable public API (guaranteed not to change in 1.x releases):
     compute_elixir()  — score a single Elixir (Hex.pm) dependency → FrictionResult
     compute_lua()     — score a single Lua (LuaRocks) dependency → FrictionResult
     compute_ghactions() — score a single GitHub Actions dependency → FrictionResult
+    compute_docker()  — score a single Docker base-image pin → FrictionResult
     scan()            — discover Python dependencies in a project tree
     scan_npm()        — discover npm dependencies in a project tree
     scan_go()         — discover Go dependencies in a project tree
@@ -33,11 +34,13 @@ Stable public API (guaranteed not to change in 1.x releases):
     scan_elixir()     — discover Elixir (Hex.pm) dependencies in a project tree
     scan_lua()        — discover Lua (LuaRocks) dependencies in a project tree
     scan_ghactions()  — discover GitHub Actions dependencies in a project tree
+    scan_docker()     — discover Docker base-image pins in a project tree
     scan_all()        — discover all supported ecosystems in a project tree
 """
 
 from ._types import Dependency, FrictionLabel, FrictionResult, VersionJump
 from .dart import compute_dart, scan_dart
+from .docker import compute_docker, scan_docker
 from .dotnet import compute_dotnet, scan_dotnet
 from .elixir import compute_elixir, scan_elixir
 from .friction import compute
@@ -52,7 +55,7 @@ from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 from .swift import compute_swift, scan_swift
 
-__version__ = "2.8.0"
+__version__ = "2.9.0"
 __all__ = [
     "__version__",
     "compute",
@@ -68,6 +71,7 @@ __all__ = [
     "compute_elixir",
     "compute_lua",
     "compute_ghactions",
+    "compute_docker",
     "scan",
     "scan_all",
     "scan_npm",
@@ -82,6 +86,7 @@ __all__ = [
     "scan_elixir",
     "scan_lua",
     "scan_ghactions",
+    "scan_docker",
     "Dependency",
     "FrictionLabel",
     "FrictionResult",

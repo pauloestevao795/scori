@@ -21,7 +21,7 @@ def setup_function(_fn: Any) -> None:
 
 _EXPECTED_LANGS = {
     "npm", "go", "rust", "java", "dotnet", "ruby", "php",
-    "dart", "swift", "elixir", "lua", "github-actions",
+    "dart", "swift", "elixir", "lua", "github-actions", "docker",
 }
 
 
@@ -100,6 +100,19 @@ def test_matches_source_file_contains_does_not_collide_with_dart() -> None:
     substring match on the workflows directory avoids that."""
     assert not ECOSYSTEMS["github-actions"].matches_source_file("pubspec.yaml")
     assert ECOSYSTEMS["dart"].matches_source_file("pubspec.yaml")
+
+
+@pytest.mark.parametrize(
+    "source_file",
+    ["Dockerfile", "Dockerfile.prod", "backend/Dockerfile.dev", "api.dockerfile"],
+)
+def test_matches_source_file_contains_docker(source_file: str) -> None:
+    assert ECOSYSTEMS["docker"].matches_source_file(source_file)
+
+
+def test_matches_source_file_docker_does_not_collide_with_unrelated_files() -> None:
+    assert not ECOSYSTEMS["docker"].matches_source_file("docker-compose.yml")
+    assert not ECOSYSTEMS["docker"].matches_source_file("package.json")
 
 
 def _dep(name: str, source_file: str) -> Dependency:

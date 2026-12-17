@@ -81,6 +81,12 @@ ECOSYSTEMS: dict[str, EcosystemSpec] = {
     "github-actions": EcosystemSpec(
         "ghactions", "ghactions", source_contains=(".github/workflows/",)
     ),
+    "docker": EcosystemSpec(
+        "docker",
+        "docker",
+        source_contains=("Dockerfile",),
+        source_suffixes=(".dockerfile",),
+    ),
 }
 
 

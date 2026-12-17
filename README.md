@@ -10,7 +10,7 @@
 
 Free tools like `pip-audit`, OSV-Scanner, and Dependabot detect vulnerabilities and open update PRs — but none of them answer the question that matters: *is it worth updating this lib right now, or does the migration cost outweigh the risk of not doing it?* `scori` quantifies that friction as a single 0–100 score per dependency, using public data from PyPI, npm, GitHub, and the OSV vulnerability database.
 
-Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, **Elixir**, **Lua**, and **GitHub Actions** projects — including monorepos with any combination.
+Supports **Python**, **Node.js**, **Go**, **Rust**, **Java**, **C# / .NET**, **Ruby**, **PHP**, **Dart / Flutter**, **Swift**, **Elixir**, **Lua**, **GitHub Actions**, and **Docker** base images — including monorepos with any combination.
 
 ## Install
 
@@ -56,6 +56,7 @@ scori friction --path . --lang swift
 scori friction --path . --lang elixir
 scori friction --path . --lang lua
 scori friction --path . --lang github-actions
+scori friction --path . --lang docker
 ```
 
 ### Monitor, update, and fix
@@ -112,6 +113,7 @@ scori scan --path .
 | **Elixir** | `mix.exs` | `mix.lock` |
 | **Lua** | `*.rockspec` | — |
 | **GitHub Actions** | `.github/workflows/*.yml`/`*.yaml` (`uses:` pins) | — |
+| **Docker** | `Dockerfile`, `Dockerfile.*`, `*.dockerfile` (`FROM` base-image pins) | — |
 
 ### Polyglot monorepos
 
@@ -217,12 +219,13 @@ Transitive dependency counts are read from `uv.lock`, `poetry.lock`, `package-lo
 | `https://hex.pm/api/packages/{package}` | All published versions + publish dates + retirements + package-level `meta.licenses` for a Hex.pm package |
 | `https://luarocks.org/manifest` | All published packages + versions across LuaRocks (no publish dates, no license data) |
 | `https://api.github.com/repos/{owner}/{repo}/commits/{ref}` | Resolves a SHA/branch-pinned GitHub Action ref to its commit date |
-| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks coverage) |
+| `https://hub.docker.com/v2/repositories/{namespace}/{image}/tags` | All published tags + `last_updated` + manifest digest for a Docker Hub base image |
+| `https://api.osv.dev/v1/query` | Known CVEs per version with severity (PyPI + npm + Go + crates.io + Maven + NuGet + RubyGems + Packagist (partial) + Pub + SwiftURL + Hex + GitHub Actions (client-side version filtering — see below) + more — no Lua/LuaRocks or Docker coverage) |
 | `https://api.securityscorecards.dev/projects/github.com/{owner}/{repo}` | OpenSSF Scorecard health score (0–10), shown as the **Scorecard** column — informational only, never part of the friction score |
 
-OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version comparator, so OSV's own server-side version filter silently returns nothing for any version. scori fetches every advisory for an action unfiltered and determines applicability to the actual pinned ref client-side instead, against each advisory's `fixed` event.
+OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version comparator, so OSV's own server-side version filter silently returns nothing for any version. scori fetches every advisory for an action unfiltered and determines applicability to the actual pinned ref client-side instead, against each advisory's `fixed` event. OSV has no ecosystem for container base images at all (confirmed live — it rejects both "Docker" and "OCI" as invalid ecosystem names), so Docker's `cve_current`/`cve_latest` are always `(0, 0)`.
 
-Resolving a GitHub `owner/repo` for the Scorecard lookup only works for ecosystems that already extract or trivially know it as part of their own changelog/breaking-signal detection: **Python, npm, Go, Rust, Swift, and GitHub Actions**. Java, .NET, Ruby, PHP, Dart, Elixir, and Lua always report `scorecard_score: null` rather than guessing at a repository.
+Resolving a GitHub `owner/repo` for the Scorecard lookup only works for ecosystems that already extract or trivially know it as part of their own changelog/breaking-signal detection: **Python, npm, Go, Rust, Swift, and GitHub Actions**. Java, .NET, Ruby, PHP, Dart, Elixir, and Lua always report `scorecard_score: null` rather than guessing at a repository. Docker always reports `scorecard_score: null` too, for a different reason: Scorecard measures a source repository, not a container base-image reference, so the question doesn't apply rather than failing to resolve.
 
 Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
 
@@ -240,7 +243,7 @@ project = "MIT"                        # override auto-detection
 deny = ["GPL-3.0-only", "AGPL-3.0-only"]  # always flag these, regardless of category
 ```
 
-Per-ecosystem license coverage is honest and partial, same principle as the Scorecard column: Python, npm, Rust, Ruby, PHP, Dart (via pub.dev's `/score` tags), Elixir, and NuGet (via the catalog entry's `licenseExpression`/`licenseUrl`) all resolve a real license most of the time; Go, Swift, and GitHub Actions resolve it from GitHub's own license detector for github.com-hosted repositories; Java resolves it from the dependency's own POM (not the parent chain, so artifacts that only declare `<licenses>` on a parent — Spring Boot's own modules, for instance — report `license: null`); Lua/LuaRocks has no license data at all in its aggregated manifest and always reports `license: null`.
+Per-ecosystem license coverage is honest and partial, same principle as the Scorecard column: Python, npm, Rust, Ruby, PHP, Dart (via pub.dev's `/score` tags), Elixir, and NuGet (via the catalog entry's `licenseExpression`/`licenseUrl`) all resolve a real license most of the time; Go, Swift, and GitHub Actions resolve it from GitHub's own license detector for github.com-hosted repositories; Java resolves it from the dependency's own POM (not the parent chain, so artifacts that only declare `<licenses>` on a parent — Spring Boot's own modules, for instance — report `license: null`); Lua/LuaRocks has no license data at all in its aggregated manifest and always reports `license: null`. Docker always reports `license: null` as well, because a container base image isn't a single licensed package — the question doesn't apply, the same reasoning as its `scorecard_score`.
 
 ### Version resolution
 
@@ -248,20 +251,22 @@ Per-ecosystem license coverage is honest and partial, same principle as the Scor
 
 **Node.js**: `package-lock.json` → `yarn.lock` → `pnpm-lock.yaml` → `node_modules/{name}/package.json` → spec lower bound → fallback `0.0.0`.
 
+**Docker**: tags aren't uniformly semver ("alpine", "slim", "bookworm" are common non-comparable suffixes), so a tag like `18-bookworm` is split into a numeric version (`18`) and a flavor suffix (`-bookworm`) and compared only against other `*-bookworm` tags on the same repository. A tag with no numeric prefix at all (`latest`, `alpine`) reports `version_jump: "unknown"`; `months_outdated` always reflects the current tag's own `last_updated` timestamp from Docker Hub, regardless of whether a comparison was possible.
+
 ---
 
 ## Python API
 
-Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, `scan_elixir()`, `compute_lua()`, `scan_lua()`, `compute_ghactions()`, and `scan_ghactions()` will not change in backwards-incompatible ways in 1.x releases.
+Stable public API from version 1.0 — `FrictionResult`, `Dependency`, `compute()`, `scan()`, `scan_all()`, `compute_npm()`, `scan_npm()`, `compute_go()`, `scan_go()`, `compute_rust()`, `scan_rust()`, `compute_java()`, `scan_java()`, `compute_dotnet()`, `scan_dotnet()`, `compute_ruby()`, `scan_ruby()`, `compute_php()`, `scan_php()`, `compute_dart()`, `scan_dart()`, `compute_swift()`, `scan_swift()`, `compute_elixir()`, `scan_elixir()`, `compute_lua()`, `scan_lua()`, `compute_ghactions()`, `scan_ghactions()`, `compute_docker()`, and `scan_docker()` will not change in backwards-incompatible ways in 1.x releases.
 
 ```python
 from scori import (
     compute, compute_npm, compute_go, compute_rust,
     compute_java, compute_dotnet, compute_ruby, compute_php, compute_dart,
-    compute_swift, compute_elixir, compute_lua, compute_ghactions,
+    compute_swift, compute_elixir, compute_lua, compute_ghactions, compute_docker,
     scan, scan_npm, scan_go, scan_rust,
     scan_java, scan_dotnet, scan_ruby, scan_php, scan_dart, scan_swift,
-    scan_elixir, scan_lua, scan_ghactions, scan_all,
+    scan_elixir, scan_lua, scan_ghactions, scan_docker, scan_all,
     Dependency, FrictionResult,
 )
 
@@ -282,6 +287,7 @@ swift_deps  = scan_swift("/path/to/project")
 elixir_deps = scan_elixir("/path/to/project")
 lua_deps    = scan_lua("/path/to/project")
 ghactions_deps = scan_ghactions("/path/to/project")
+docker_deps = scan_docker("/path/to/project")
 
 # Score a Python dependency
 result: FrictionResult = compute(Dependency(
@@ -372,6 +378,13 @@ result = compute_ghactions(Dependency(
     name="actions/checkout",
     version_spec="v4.0.0",
     source_file=".github/workflows/ci.yml",
+))
+
+# Score a Docker base image pin
+result = compute_docker(Dependency(
+    name="node",
+    version_spec="18-bookworm",
+    source_file="Dockerfile",
 ))
 
 print(result["score"])           # e.g. 12

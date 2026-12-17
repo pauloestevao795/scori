@@ -8,6 +8,16 @@ Swift, Elixir, Lua, GitHub Actions — nested XML, source-level DSLs, or (for
 GitHub Actions) a `uses:` ref embedded in an arbitrarily-named workflow
 file, too risky to rewrite with a line regex) are read-only: `scori
 update`/`fix` still show them in dry run, but `--apply` skips writing them.
+
+Docker is dispatched separately from `_UPDATERS`/`_SUFFIX_UPDATERS`: a
+Dockerfile's basename is one of `Dockerfile`, `Dockerfile.<anything>`, or
+`*.dockerfile`/`*.Dockerfile` — no single exact name or fixed suffix
+covers all of those, so `line_updater_for` checks for it directly. A
+digest-pinned `FROM image:tag@sha256:...` line needs the new tag's digest
+re-resolved from Docker Hub to preserve the pin style (dropping it would
+silently downgrade an immutable pin to a mutable one); if that lookup
+fails, the line is left unwritten (returns None) rather than writing a
+stale or missing digest.
 """
 
 from __future__ import annotations
@@ -112,6 +122,29 @@ def _dart_line(line: str, package: str, new_version: str) -> str | None:
     return f"{m.group(1)}{new_version}{m.group(2)}"
 
 
+def _docker_line(line: str, package: str, new_version: str) -> str | None:
+    """Dockerfile: FROM [--platform=...] image:tag[@sha256:digest] [AS stage]"""
+    pat = re.escape(package)
+    m = re.match(
+        r"^(\s*FROM\s+(?:--platform=\S+\s+)?" + pat + r":)"
+        r"([^\s@]+)(@sha256:[0-9a-f]+)?(\s.*)?$",
+        line,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not m:
+        return None
+    prefix, _old_tag, digest, suffix = m.groups()
+    suffix = suffix or ""
+    if digest:
+        from .docker import _fetch_tag_digest
+
+        new_digest = _fetch_tag_digest(package, new_version)
+        if new_digest is None:
+            return None
+        return f"{prefix}{new_version}@{new_digest}{suffix}"
+    return f"{prefix}{new_version}{suffix}"
+
+
 _UPDATERS: dict[str, LineUpdater] = {
     "requirements.txt": _python_line,
     "requirements-dev.txt": _python_line,
@@ -140,6 +173,10 @@ def line_updater_for(source_file: str) -> LineUpdater | None:
     for suffix, fn in _SUFFIX_UPDATERS.items():
         if name.endswith(suffix) and name != suffix:
             return fn
+    if name == "Dockerfile" or name.startswith("Dockerfile.") or name.lower().endswith(
+        ".dockerfile"
+    ):
+        return _docker_line
     return None
 
 

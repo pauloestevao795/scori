@@ -605,14 +605,63 @@ manifest and always reports `null` — a third documented gap in that
 ecosystem, alongside its existing "no publish dates" and "no OSV
 coverage" limits.
 
+**v2.9.0 — new ecosystem: Docker base images.** The second of the three
+ideas promoted from "Other ideas" below. A `FROM image:tag` pin in a
+`Dockerfile`/`Dockerfile.*`/`*.dockerfile` now gets a friction score the
+same way `github-actions` treats a `uses:` pin — `docker.py` mirrors
+`ghactions.py`'s shape closely: `scan_docker()`, `compute_docker()`, and a
+`load_transitive_counts_docker()` that always returns `{}` (a base image
+has no reverse-dependency graph). A multi-stage build's `FROM
+<previous-stage>` is correctly recognized as an internal reference, not an
+external dependency, by tracking each file's own `AS <stage>` aliases in
+order; `scratch` is skipped the same way. `ARG`-based substitution
+(`ARG BASE=node:18` ... `FROM ${BASE}`, including `${VAR:-default}`
+inline defaults) is resolved when possible and the `FROM` line is skipped
+entirely when it isn't — no `--build-arg` visibility at scan time, so
+guessing was never an option.
+
+Only Docker Hub (including unqualified "official" images under the
+`library/` namespace) has a free, no-auth tag-listing API — an image on
+`ghcr.io`, `gcr.io`, `quay.io`, or any other explicit registry host reports
+the `"Unknown"` label instead of a guessed score, the same treatment a
+non-GitHub-hosted Swift package or a private Maven coordinate already
+gets. Docker tags aren't uniformly semver ("alpine", "slim", "bookworm"
+are common, non-comparable suffixes), so a tag is split into a numeric
+version and a flavor suffix and compared only against same-flavor tags on
+the registry; a tag with no numeric prefix at all reports `version_jump:
+"unknown"`, and `months_outdated` always reflects the current tag's own
+`last_updated` timestamp regardless of whether a comparison was possible —
+never fabricated. An unpinned reference (the implicit `:latest`) is
+flagged via a synthetic entry in the existing `breaking_signals` list
+("floating `:latest` tag...") rather than overloading the unrelated
+`yanked` boolean — a qualitative risk fits that field's actual purpose. A
+digest-pinned reference (`image@sha256:...`) has no semver to compare,
+exactly like a SHA-pinned GitHub Action, so `version_jump` is `"unknown"`
+for it too; a bare digest with *no* accompanying tag has no tag identity
+to look up at all without an expensive reverse scan of every tag on the
+repository, which scori doesn't attempt, so `months_outdated` is `0.0` —
+a documented gap, not a guess.
+
+OSV has no ecosystem for container base images at all (confirmed live —
+the query API rejects both "Docker" and "OCI" as invalid ecosystem
+names), so `cve_current`/`cve_latest` are always `(0, 0)`, the same
+honest gap Lua already has for its own registry. Scorecard and the
+license-compliance signal (v2.8.0) both measure a single source repository
+or package, neither of which a base-image reference is, so
+`scorecard_score` and `license`/`license_incompatible` are always `None`
+for Docker — not a lookup that failed, a question that doesn't apply.
+`scori update`/`fix --apply` can rewrite a `FROM` line in place (including
+re-resolving a new digest to preserve a digest pin's style, dropping the
+write entirely rather than the pin if that resolution fails), via a new
+entry in the shared `manifest_edit.py` dispatcher — Docker joins
+npm/Go/Rust/.NET/Ruby/PHP/Dart as a writable ecosystem, unlike
+Java/Swift/Elixir/Lua/GitHub Actions.
+
 ## Other ideas (unprioritized)
 
 Smaller or more speculative ideas not in the top 10 above, worth
 revisiting if one of them becomes someone's itch to scratch:
 
-- **Docker base-image tracking** (`FROM image:tag` in a `Dockerfile`) —
-  friction score for base-image staleness via Docker Hub tag timestamps,
-  same shape as the GitHub Actions idea above.
 - **Dependency graph / "blast radius" visualization** — a rendered graph
   of which direct dependencies a risky transitive package actually flows
   through, instead of just a count.
