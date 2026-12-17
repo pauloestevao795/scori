@@ -439,14 +439,14 @@ three are new ground the project hasn't covered yet.
    today precisely because nobody's looking. This is the kind of signal
    that would have caught several real npm/PyPI supply-chain incidents
    before a CVE ever got filed.
-6. **Maven Central rate-limit resilience.** Scoring a large real-world
-   project (~200 dependencies) with the default worker pool can trigger
-   `403` responses from `search.maven.org`; `_fetch_java` no longer
-   *caches* a transient failure as a false "not found" for the full TTL
-   (fixed this session), but a rate-limited run still shows `0.0.0` for
-   whichever coordinates it couldn't reach *in that run*. A
-   retry-with-backoff, or capping concurrency specifically for this one
-   host, would close the remaining gap.
+6. ✅ **Done (v2.1.0). Maven Central rate-limit resilience.** Scoring a
+   large real-world project (~200 dependencies) with the default worker
+   pool can trigger `403` responses from `search.maven.org`.
+   `_maven_search` now retries up to 3 times with exponential backoff
+   (0.5s, 1s) on 403/429/5xx responses before giving up — a real 404
+   still fails immediately. Combined with the earlier fix that stops
+   caching transient failures, a rate-limited burst run now mostly
+   self-heals within the same run instead of needing a second pass.
 7. ✅ **Done (v2.0.0 — breaking change). Removed the dead PyPI
    "alternatives" suggestion feature.**
    `_fetch_alternatives_online()` (`friction.py`) relied on the

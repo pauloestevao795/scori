@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.1.0] - 2026-12-16
+
+### Added
+
+- **Retry-with-backoff for Maven Central searches.** Scoring a large
+  project's worker pool can trigger `403`/`429` responses from
+  `search.maven.org` under concurrent load; `_maven_search` now retries
+  up to 3 times with exponential backoff (0.5s, 1s) on those plus 5xx
+  responses before giving up. A genuine 404 still fails immediately
+  without wasting retries.
+
 ## [2.0.0] - 2026-12-16
 
 ### Removed

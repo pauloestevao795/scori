@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 import requests
+import responses as rsps
 
 from scori.friction import _osv_cache
 from scori.java import (
@@ -813,3 +815,55 @@ def test_fetch_java_does_not_cache_transient_failure(mock_search: Any) -> None:
 
     assert result["latest_version"] == "0.0.0"
     assert not cache_path.exists()
+
+
+# ---------------------------------------------------------------------------
+# _maven_search retry/backoff
+# ---------------------------------------------------------------------------
+
+
+@patch("scori.java.time.sleep")
+def test_maven_search_retries_on_403_then_succeeds(mock_sleep: Any) -> None:
+    from scori.java import _maven_search
+
+    with rsps.RequestsMock() as rsp:
+        rsp.add(rsps.GET, "https://search.maven.org/solrsearch/select", status=403)
+        rsp.add(
+            rsps.GET,
+            "https://search.maven.org/solrsearch/select",
+            json={"response": {"docs": [{"v": "1.2.3", "timestamp": 123}]}},
+            status=200,
+        )
+        doc = _maven_search("com.testonly.scori-sentinel", "retry-then-ok")
+
+    assert doc == {"v": "1.2.3", "timestamp": 123}
+    assert mock_sleep.call_count == 1
+
+
+@patch("scori.java.time.sleep")
+def test_maven_search_exhausts_retries_raises(mock_sleep: Any) -> None:
+    from scori.java import _MAVEN_SEARCH_MAX_ATTEMPTS, _maven_search
+
+    with rsps.RequestsMock() as rsp:
+        for _ in range(_MAVEN_SEARCH_MAX_ATTEMPTS):
+            rsp.add(
+                rsps.GET, "https://search.maven.org/solrsearch/select", status=403
+            )
+        with pytest.raises(requests.HTTPError):
+            _maven_search("com.testonly.scori-sentinel", "always-403")
+
+    assert mock_sleep.call_count == _MAVEN_SEARCH_MAX_ATTEMPTS - 1
+
+
+@patch("scori.java.time.sleep")
+def test_maven_search_does_not_retry_404(mock_sleep: Any) -> None:
+    """A real "not found" (404) should fail fast, not burn through retries
+    meant for transient rate-limit/server errors."""
+    from scori.java import _maven_search
+
+    with rsps.RequestsMock() as rsp:
+        rsp.add(rsps.GET, "https://search.maven.org/solrsearch/select", status=404)
+        with pytest.raises(requests.HTTPError):
+            _maven_search("com.testonly.scori-sentinel", "never-existed")
+
+    assert mock_sleep.call_count == 0

@@ -68,6 +68,13 @@ _MAX_POM_DEPTH = 12
 _MAX_REMOTE_POM_FETCHES = 50
 _PROPERTY_RE = re.compile(r"\$\{([^}]+)\}")
 
+# search.maven.org returns 403/429 under concurrent load (a large project's
+# worker pool hammering it), not because the coordinate itself is invalid —
+# retry those with backoff before giving up.
+_MAVEN_SEARCH_MAX_ATTEMPTS = 3
+_MAVEN_SEARCH_RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
+_MAVEN_SEARCH_BACKOFF_BASE = 0.5
+
 _remote_pom_fetch_count = 0
 
 
@@ -467,18 +474,40 @@ def _java_cache_write(coordinate: str, payload: dict[str, Any]) -> None:
 
 
 def _maven_search(group: str, artifact: str, version: str = "") -> dict[str, Any]:
+    """Query search.maven.org, retrying with backoff on rate-limit/5xx responses.
+
+    A single scan can fire dozens of these concurrently; Maven Central answers
+    a burst with transient 403/429s rather than a real "not found" — retrying
+    a couple of times avoids poisoning the cache with a false 0.0.0 result.
+    """
     q = f'g:"{group}" AND a:"{artifact}"'
     if version:
         q += f' AND v:"{version}"'
-    r = requests.get(
-        "https://search.maven.org/solrsearch/select",
-        params={"q": q, "core": "gav", "rows": "1", "wt": "json"},
-        headers={"User-Agent": _SCORI_UA},
-        timeout=10,
-    )
-    r.raise_for_status()
-    docs: list[dict[str, Any]] = r.json().get("response", {}).get("docs") or []
-    return docs[0] if docs else {}
+    last_error: requests.RequestException | None = None
+    for attempt in range(_MAVEN_SEARCH_MAX_ATTEMPTS):
+        is_last = attempt == _MAVEN_SEARCH_MAX_ATTEMPTS - 1
+        try:
+            r = requests.get(
+                "https://search.maven.org/solrsearch/select",
+                params={"q": q, "core": "gav", "rows": "1", "wt": "json"},
+                headers={"User-Agent": _SCORI_UA},
+                timeout=10,
+            )
+        except requests.RequestException as exc:
+            if is_last:
+                raise
+            last_error = exc
+            time.sleep(_MAVEN_SEARCH_BACKOFF_BASE * (2**attempt))
+            continue
+        if r.status_code in _MAVEN_SEARCH_RETRY_STATUSES and not is_last:
+            time.sleep(_MAVEN_SEARCH_BACKOFF_BASE * (2**attempt))
+            continue
+        r.raise_for_status()
+        docs: list[dict[str, Any]] = r.json().get("response", {}).get("docs") or []
+        return docs[0] if docs else {}
+    if last_error is not None:
+        raise last_error
+    raise AssertionError("unreachable: loop always returns or raises")
 
 
 def _fetch_java(group: str, artifact: str) -> dict[str, Any]:
