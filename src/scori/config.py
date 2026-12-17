@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Literal
+
+from .policy import CheckRule, known_condition_keys
 
 _PROFILE_THRESHOLDS: dict[str, int] = {
     "conservative": 50,
@@ -21,6 +25,61 @@ def _normalize_package(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
 
+def _parse_check_rules(raw: dict[str, Any]) -> list[CheckRule]:
+    """Parse `[[check.rule]]` entries into CheckRule objects, skipping any
+    malformed entry with a warning on stderr rather than raising — same
+    tone as every other defensive parse in this file. A key typo'd past
+    `known_condition_keys()` is also skipped here (not evaluated as a
+    silent no-op rule), so a `.scori.toml` mistake is visible immediately
+    rather than only showing up as "this rule never fires"."""
+    check_section = raw.get("check", {})
+    if not isinstance(check_section, dict):
+        return []
+    rule_entries = check_section.get("rule", [])
+    if not isinstance(rule_entries, list):
+        return []
+
+    valid_keys = known_condition_keys()
+    rules: list[CheckRule] = []
+    for i, entry in enumerate(rule_entries):
+        if not isinstance(entry, dict):
+            print(
+                f"warning: .scori.toml [[check.rule]] entry {i} is not a table, "
+                "skipping",
+                file=sys.stderr,
+            )
+            continue
+
+        conditions = entry.get("if")
+        if not isinstance(conditions, dict) or not conditions:
+            print(
+                f"warning: .scori.toml [[check.rule]] entry {i} has no 'if' "
+                "conditions, skipping",
+                file=sys.stderr,
+            )
+            continue
+
+        unknown = sorted(k for k in conditions if k not in valid_keys)
+        if unknown:
+            print(
+                f"warning: .scori.toml [[check.rule]] entry {i} has unrecognized "
+                f"condition key(s) {unknown}, skipping",
+                file=sys.stderr,
+            )
+            continue
+
+        name_raw = entry.get("name")
+        name = (
+            str(name_raw).strip()
+            if isinstance(name_raw, str) and name_raw.strip()
+            else f"rule-{i}"
+        )
+        action_raw = entry.get("action", "warn")
+        action: Literal["fail", "warn"] = "fail" if action_raw == "fail" else "warn"
+        rules.append(CheckRule(name=name, conditions=dict(conditions), action=action))
+    return rules
+
+
 @dataclass
 class ScoriConfig:
     threshold: int = _DEFAULT_THRESHOLD
@@ -28,6 +87,7 @@ class ScoriConfig:
     ignore: list[str] = field(default_factory=list)
     license_project: str | None = None
     license_deny: frozenset[str] = frozenset()
+    rules: list[CheckRule] = field(default_factory=list)
 
     @classmethod
     def load(cls, project_root: Path) -> ScoriConfig:
@@ -90,10 +150,13 @@ class ScoriConfig:
             str(d).strip().upper() for d in deny_raw if isinstance(d, str) and d.strip()
         )
 
+        rules = _parse_check_rules(raw)
+
         return cls(
             threshold=threshold,
             profile=profile,
             ignore=ignore,
             license_project=license_project,
             license_deny=license_deny,
+            rules=rules,
         )

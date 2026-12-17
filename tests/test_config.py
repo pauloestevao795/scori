@@ -75,3 +75,87 @@ def test_license_section_absent_defaults(tmp_path: Path) -> None:
     cfg = ScoriConfig.load(tmp_path)
     assert cfg.license_project is None
     assert cfg.license_deny == frozenset()
+
+
+def test_check_rules_absent_defaults_to_empty_list(tmp_path: Path) -> None:
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules == []
+
+
+def test_check_rule_parsed(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\n"
+        'name = "critical-with-cve"\n'
+        "if = { label = \"Critical\", cve_current_gt = 0 }\n"
+        'action = "fail"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert len(cfg.rules) == 1
+    rule = cfg.rules[0]
+    assert rule.name == "critical-with-cve"
+    assert rule.action == "fail"
+    assert rule.conditions == {"label": "Critical", "cve_current_gt": 0}
+
+
+def test_check_rule_action_defaults_to_warn(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\n"
+        'name = "license-flagged"\n'
+        "if = { license_incompatible = true }\n"
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules[0].action == "warn"
+
+
+def test_check_rule_missing_name_gets_positional_default(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\nif = { label = \"Critical\" }\n"
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules[0].name == "rule-0"
+
+
+def test_check_rule_missing_if_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        '[[check.rule]]\nname = "broken"\naction = "fail"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules == []
+
+
+def test_check_rule_unknown_condition_key_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\n"
+        'name = "typo"\n'
+        "if = { scor_gte = 10 }\n"
+        'action = "fail"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules == []
+
+
+def test_check_rule_invalid_action_falls_back_to_warn(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\n"
+        'name = "weird-action"\n'
+        "if = { label = \"Critical\" }\n"
+        'action = "explode"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.rules[0].action == "warn"
+
+
+def test_multiple_check_rules_parsed_in_order(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        "[[check.rule]]\n"
+        'name = "a"\n'
+        "if = { label = \"Critical\" }\n"
+        'action = "fail"\n'
+        "\n"
+        "[[check.rule]]\n"
+        'name = "b"\n'
+        "if = { license_incompatible = true }\n"
+        'action = "warn"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert [r.name for r in cfg.rules] == ["a", "b"]

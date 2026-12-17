@@ -4,6 +4,35 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.14.0] - 2026-12-17
+
+### Added
+
+- **Policy engine: `scori check`.** A new subcommand,
+  `scori check --path . [--threshold N] [--lang X]`, evaluates combined
+  rules against every dependency's full `FrictionResult` — the original
+  `--ci`/`--threshold` gate (v0.2.0) only ever supported one rule (fail
+  if `score` exceeds a number), but a result now carries a dozen more
+  signals (CVEs, `license_incompatible`, `install_script_risk`,
+  `typosquat_risk`, `scorecard_score`, `active_maintainers`, ...) a real
+  CI policy might want to combine.
+  - Rules are declared in `.scori.toml`'s new `[[check.rule]]` array of
+    tables: `if = { ... }` is a flat, AND-only set of field conditions
+    (no OR/NOT — a deliberately small DSL), and `action` is `"fail"`
+    (exits 1) or `"warn"` (prints only, default when omitted).
+  - Conditions support exact match on `label` and the boolean signal
+    fields, plus `_gt`/`_gte`/`_lt`/`_lte`/`_eq` numeric suffixes on
+    `score`, `cve_current`, `cve_latest`, `active_maintainers`,
+    `days_since_last_commit`, `scorecard_score`, `months_outdated`, and
+    `transitive_affected`. An unavailable (`None`) numeric signal never
+    satisfies a numeric condition.
+  - The legacy `--threshold` behavior is preserved exactly as its own
+    always-present implicit rule; explicit `[[check.rule]]` entries add
+    to it rather than replacing it.
+  - A malformed rule (missing `if`, an unrecognized condition key) is
+    skipped with a warning on stderr at config-load time, not a crash.
+  - `scori friction --ci --threshold` itself is unchanged.
+
 ## [2.13.0] - 2026-12-17
 
 ### Added

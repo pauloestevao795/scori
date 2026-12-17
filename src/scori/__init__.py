@@ -55,7 +55,7 @@ from .rust import compute_rust, scan_rust
 from .scanner import scan, scan_all
 from .swift import compute_swift, scan_swift
 
-__version__ = "2.13.0"
+__version__ = "2.14.0"
 __all__ = [
     "__version__",
     "compute",

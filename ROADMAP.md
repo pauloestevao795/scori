@@ -766,16 +766,51 @@ first-ever request — treated as "not yet available" and deliberately not
 cached, unlike a real `404`/`200`, so a later run can get a real answer
 once GitHub finishes computing it.
 
+**v2.14.0 — policy engine: `scori check`.** The original `--ci`/
+`--threshold` gate (v0.2.0) only ever supported one rule: fail if any
+dependency's `score` exceeds a single number. By now a `FrictionResult`
+carries a dozen more signals (CVEs, `license_incompatible`,
+`install_script_risk`, `typosquat_risk`, `scorecard_score`,
+`active_maintainers`, ...) a real CI policy might want to combine. The
+new `scori check --path . [--threshold N] [--lang X]` command evaluates
+`.scori.toml`'s new `[[check.rule]]` array of tables — each rule is a
+flat, AND-only (no OR/NOT — a deliberately small DSL, not a general
+expression language) set of field conditions:
+
+```toml
+[[check.rule]]
+name = "critical-with-cve"
+if = { label = "Critical", cve_current_gt = 0 }
+action = "fail"
+
+[[check.rule]]
+name = "license-flagged"
+if = { license_incompatible = true }
+action = "warn"
+```
+
+Conditions support exact match on `label` and on the boolean signal
+fields (`license_incompatible`, `install_script_risk`, `typosquat_risk`,
+`yanked`), plus `_gt`/`_gte`/`_lt`/`_lte`/`_eq` numeric suffixes on
+`score`, `cve_current`, `cve_latest`, `active_maintainers`,
+`days_since_last_commit`, `scorecard_score`, `months_outdated`, and
+`transitive_affected` — an unresolved/not-applicable numeric signal
+(`None`) never satisfies a numeric condition, it's never coerced to `0`.
+`action = "fail"` makes `scori check` exit `1`; `"warn"` only prints.
+The legacy `--threshold` behavior is preserved exactly as its own
+always-present implicit rule (`score_gte: threshold`, `action: "fail"`)
+— explicit `[[check.rule]]` entries add to it rather than replacing it,
+so `scori check` is useful even with zero rules configured, and a
+project combining both gets the union of checks. A malformed rule entry
+(missing `if`, an unrecognized condition key) is skipped with a warning
+on stderr at config-load time, not a hard crash.
+
 ## Other ideas (unprioritized)
 
-Seven ideas approved for the next push after v2.13.0, queued here until
+Six ideas approved for the next push after v2.14.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.13.0 run just went through):
+lifecycle the v2.8.0–v2.14.0 run just went through):
 
-- **Policy engine (`scori check`)** — combined rules beyond today's
-  single `--ci`/`--threshold` gate (e.g. "fail if Critical *and* an
-  unresolved CVE", "warn if license-incompatible"), configurable via
-  `.scori.toml`.
 - **Multi-repo / monorepo aggregate scan** — scan several repositories or
   paths in one run and produce one combined report, instead of one
   `scori` invocation per repo.

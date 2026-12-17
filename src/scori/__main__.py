@@ -12,6 +12,7 @@ Available commands:
     scori order --path . [--stub-diff] [--lang X]
     scori fix --path . [--apply] [--max-friction LABEL] [--lang X]
     scori graph PACKAGE --path . [--format table|json|dot] [--lang X]
+    scori check --path . [--threshold N] [--lang X]
 """
 
 from __future__ import annotations
@@ -1019,6 +1020,57 @@ def _cmd_order(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_check(args: argparse.Namespace) -> int:
+    from .policy import CheckRule, evaluate_rules
+
+    cfg = ScoriConfig.load(Path(args.path))
+    threshold = args.threshold if args.threshold != 75 else cfg.threshold
+    lang: str = getattr(args, "lang", "auto")
+
+    if lang == "auto":
+        from .scanner import scan_all
+
+        raw_deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        raw_deps = load_ecosystem(lang).scan(args.path)
+    else:
+        raw_deps = scan(args.path)
+    deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
+    project_root = Path(args.path)
+    results = _compute_all(deps, project_root, lang=lang)
+    apply_license_compliance(results, project_root)
+
+    # The legacy single-threshold check (v0.2.0's `--ci --threshold`) always
+    # applies too, as its own implicit rule — explicit [[check.rule]]
+    # entries in .scori.toml add to it rather than silently replacing it,
+    # so `scori check` is still useful with zero rules configured.
+    rules = [
+        CheckRule(name="threshold", conditions={"score_gte": threshold}, action="fail"),
+        *cfg.rules,
+    ]
+
+    matches = evaluate_rules(results, rules)
+    if not matches:
+        console.print(
+            f"[green]check: no rules fired across {len(results)} dependencies.[/]"
+        )
+        return 0
+
+    for m in matches:
+        style = "red" if m.action == "fail" else "yellow"
+        verb = "FAIL" if m.action == "fail" else "WARN"
+        console.print(
+            f'[{style}]{m.dependency} → {verb} "{m.rule_name}": {m.details}[/]'
+        )
+
+    any_fail = any(m.action == "fail" for m in matches)
+    if any_fail:
+        console.print("[red]check: one or more fail rules fired.[/]")
+    else:
+        console.print("[yellow]check: warn rule(s) fired, no fail rules.[/]")
+    return 1 if any_fail else 0
+
+
 def _cmd_graph(args: argparse.Namespace) -> int:
     from .depgraph import blast_radius, to_dot, to_json
 
@@ -1413,6 +1465,32 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p_graph.set_defaults(func=_cmd_graph)
+
+    p_check = sub.add_parser(
+        "check",
+        help="Evaluate .scori.toml [[check.rule]] policies against every dependency",
+    )
+    p_check.add_argument("--path", default=".", help="Path to the target project")
+    p_check.add_argument(
+        "--threshold",
+        type=int,
+        default=75,
+        metavar="SCORE",
+        help=(
+            "Implicit fail-rule score threshold, same meaning as"
+            " friction --ci (default: 75)"
+        ),
+    )
+    p_check.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
+    p_check.set_defaults(func=_cmd_check)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

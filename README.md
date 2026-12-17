@@ -97,6 +97,10 @@ scori graph PACKAGE --path .
 scori graph PACKAGE --path . --format json
 scori graph PACKAGE --path . --format dot | dot -Tpng -o blast-radius.png
 
+# Evaluate combined CI policies from .scori.toml's [[check.rule]]
+scori check --path .
+scori check --path . --threshold 50
+
 # List all detected dependencies
 scori scan --path .
 ```
@@ -116,6 +120,38 @@ support this: **Python**, **npm**, **Rust**, **Ruby**, **PHP**, and
 **Elixir**. The other ecosystems (Go, Java, .NET, Dart, Swift, Lua,
 GitHub Actions, Docker) report an honest "no dependency graph available
 for this ecosystem" message instead of a guess.
+
+### Policy engine: `scori check`
+
+`scori friction --ci --threshold N` only ever supports one rule: fail if
+any dependency's score exceeds a number. `scori check` evaluates
+combined rules declared in `.scori.toml`'s `[[check.rule]]` array of
+tables instead:
+
+```toml
+[[check.rule]]
+name = "critical-with-cve"
+if = { label = "Critical", cve_current_gt = 0 }
+action = "fail"
+
+[[check.rule]]
+name = "license-flagged"
+if = { license_incompatible = true }
+action = "warn"
+```
+
+`if` is a flat, AND-only set of field conditions (no OR/NOT) over a
+dependency's full result: exact match on `label` or any boolean signal
+field (`license_incompatible`, `install_script_risk`, `typosquat_risk`,
+`yanked`), or a `_gt`/`_gte`/`_lt`/`_lte`/`_eq` numeric suffix on `score`,
+`cve_current`, `cve_latest`, `active_maintainers`,
+`days_since_last_commit`, `scorecard_score`, `months_outdated`, or
+`transitive_affected` (an unavailable `None` signal never satisfies a
+numeric condition). `action` is `"fail"` (exits 1) or `"warn"` (prints
+only; the default when omitted). The legacy `--threshold` behavior
+always applies too, as its own implicit rule — explicit rules add to it
+rather than replacing it, so `scori check` is useful even with none
+configured.
 
 ### Supported manifest formats
 
@@ -520,9 +556,19 @@ packages = ["boto3", "some-internal-lib"]  # skip these deps (applies to all eco
 [license]
 project = "MIT"                          # override auto-detection of this project's own license
 deny = ["GPL-3.0-only", "AGPL-3.0-only"]  # always flag these dependency licenses as incompatible
+
+[[check.rule]]
+name = "critical-with-cve"
+if = { label = "Critical", cve_current_gt = 0 }
+action = "fail"       # scori check exits 1 if this rule fires on any dependency
+
+[[check.rule]]
+name = "license-flagged"
+if = { license_incompatible = true }
+action = "warn"       # prints only, doesn't affect scori check's exit code
 ```
 
-See [License compliance](#license-compliance) for the default policy these settings customize.
+See [License compliance](#license-compliance) for the default policy `[license]` customizes, and [Policy engine: `scori check`](#policy-engine-scori-check) for the full `[[check.rule]]` condition syntax.
 
 ### Private registries
 
