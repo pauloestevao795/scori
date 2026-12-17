@@ -7,7 +7,6 @@ from scori._types import FrictionResult
 from scori.fix import (
     _apply_updates,
     _build_pr_body,
-    _update_line,
     create_pr,
 )
 
@@ -29,45 +28,6 @@ def _result(name: str, score: int = 10) -> FrictionResult:
         cve_latest=0,
         cwe_ids=[],
         alternatives=[],
-    )
-
-
-def test_update_line_requirements_txt() -> None:
-    line = "requests>=2.28.0\n"
-    result = _update_line(line, "requests", "2.32.3")
-    assert result == "requests==2.32.3\n"
-
-
-def test_update_line_pinned() -> None:
-    line = "django==3.2.0\n"
-    result = _update_line(line, "django", "5.1.0")
-    assert result == "django==5.1.0\n"
-
-
-def test_update_line_no_match() -> None:
-    assert _update_line("# comment\n", "requests", "2.32.3") is None
-    assert _update_line("flask>=2.0\n", "requests", "2.32.3") is None
-
-
-def test_update_line_hyphenated_package() -> None:
-    assert (
-        _update_line("python-dotenv>=1.0.0\n", "python-dotenv", "1.1.0")
-        == "python-dotenv==1.1.0\n"
-    )
-    assert (
-        _update_line("python_dotenv>=1.0.0\n", "python-dotenv", "1.1.0")
-        == "python_dotenv==1.1.0\n"
-    )
-    assert (
-        _update_line("pytest-cov>=4.0\n", "pytest-cov", "5.0.0")
-        == "pytest-cov==5.0.0\n"
-    )
-
-
-def test_update_line_dotted_package() -> None:
-    assert (
-        _update_line("zope.interface>=5.0.0\n", "zope.interface", "6.0.0")
-        == "zope.interface==6.0.0\n"
     )
 
 

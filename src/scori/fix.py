@@ -21,6 +21,7 @@ from typing import Any
 import requests
 
 from ._types import FrictionResult
+from .manifest_edit import line_updater_for
 
 
 def _git(args: list[str], cwd: Path) -> tuple[int, str]:
@@ -54,22 +55,6 @@ def detect_github_remote(project_root: Path) -> tuple[str, str] | None:
     return m.group(1), m.group(2).removesuffix(".git")
 
 
-def _update_line(line: str, package: str, new_version: str) -> str | None:
-    """Rewrite one manifest line to pin package at new_version, or return None."""
-    pkg_pat = r"[-_.]".join(re.escape(part) for part in re.split(r"[-_.]", package))
-    m = re.match(
-        r'^(\s*["\']?)(' + pkg_pat + r")(\[.*?\])?(\s*)"
-        r'(==|>=|~=|!=|<=|>|<)([^\s,;"\'\\]+)',
-        line,
-        re.IGNORECASE,
-    )
-    if not m:
-        return None
-    prefix = line[: m.start(5)]
-    suffix = line[m.end() :]
-    return f"{prefix}=={new_version}{suffix}"
-
-
 def _apply_updates(
     project_root: Path,
     updates: list[tuple[str, str, str, str]],
@@ -84,13 +69,14 @@ def _apply_updates(
     applied = 0
     for source_file, pkg_updates in by_file.items():
         manifest = project_root / source_file
-        if not manifest.exists():
+        updater = line_updater_for(source_file)
+        if updater is None or not manifest.exists():
             continue
         original = manifest.read_text(encoding="utf-8")
         lines = original.splitlines(keepends=True)
         for name, latest in pkg_updates:
             for i, line in enumerate(lines):
-                new_line = _update_line(line, name, latest)
+                new_line = updater(line, name, latest)
                 if new_line is not None:
                     lines[i] = new_line
                     applied += 1

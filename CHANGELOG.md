@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [1.13.0] - 2026-12-16
+
+### Added
+
+- **`scori update` and `scori fix` now support `--lang`**, matching
+  `friction`/`monitor` — both previously called the Python-only
+  `scan()`/`compute()` path directly, so they silently ignored every
+  non-Python dependency. A new shared `manifest_edit.py` module dispatches
+  `--apply` write-back by manifest filename: npm (`package.json`), Go
+  (`go.mod`), Rust (`Cargo.toml`), .NET (`.csproj`/`packages.config`),
+  Ruby (`Gemfile`), PHP (`composer.json`), and Dart (`pubspec.yaml`) are
+  now rewritten in place, same as Python's existing requirements.txt/
+  pyproject.toml/setup.cfg support. Java, Swift, Elixir, and Lua manifests
+  are still shown in the dry-run table and `order`/`fix` output, but
+  `--apply` explicitly skips writing them (nested XML and source-level
+  DSLs aren't safe to rewrite with a line regex) rather than risk
+  corrupting the file.
+
 ## [1.12.0] - 2026-12-16
 
 ### Changed

@@ -405,16 +405,17 @@ three are new ground the project hasn't covered yet.
    `pip install scori` actually resolves to it. Every other item below is
    moot for real-world users until the Maven/security work already done
    this session is actually installable.
-2. **Extend `scori update` and `scori fix` beyond Python.** Both commands
-   call the Python-only `scan()` / `compute()` path directly instead of
-   `scan_all()` / `_compute_all(lang=...)` like `friction` and `monitor`
-   do — so the two commands with the most real-world leverage (rewriting
-   manifests, opening an automated update PR) silently do nothing for
-   npm, Go, Rust, Java, or any of the other 10 fully-scored ecosystems.
-   Extending manifest write-back (`fix.py`'s `_update_line` /
-   `_apply_updates`) to `package.json`, `go.mod`, `Cargo.toml`, and
-   `pom.xml` / Gradle files is bigger in scope than any single ecosystem
-   parser, but it's the highest-leverage gap in the project today.
+2. ✅ **Done (v1.13.0). Extend `scori update` and `scori fix` beyond
+   Python.** Both commands now accept `--lang` like `friction`/`monitor`
+   and read/score every ecosystem via `scan_all()` / `_compute_all()`.
+   Manifest write-back (`--apply`) is wired through a new shared
+   `manifest_edit.py` dispatcher, covering npm, Go, Rust, .NET, Ruby,
+   PHP, and Dart's simple, line-oriented manifest syntax. Java
+   (nested XML without reliable per-dependency line anchoring), Swift,
+   Elixir, and Lua (source-level DSLs) stay read-only for now — `update`
+   and `fix` still show them in the dry-run table, but `--apply` skips
+   writing them with an explicit console warning rather than risk
+   corrupting a manifest it can't safely parse.
 3. **Resolve Gradle version catalogs** (`gradle/libs.versions.toml` with
    `implementation(libs.guava)`-style references) — only literal
    `group:artifact:version` string coordinates are parsed today.

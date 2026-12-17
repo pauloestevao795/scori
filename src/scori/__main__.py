@@ -4,18 +4,18 @@ Available commands:
     scori scan --path .
     scori friction --path . [--format json|table|html|markdown|cyclonedx]
     scori monitor --path . [--watch [--interval N]]
-    scori update --path . [--dry-run | --apply [--max-friction LABEL] | --rollback]
+    scori update --path . [--dry-run | --apply [--max-friction LABEL]
+                           | --rollback] [--lang X]
     scori report --path . [--format html|json] [--output FILE] [--ci [--threshold N]]
     scori history --path . [--limit N]
-    scori order --path . [--stub-diff]
-    scori fix --path . [--apply] [--max-friction LABEL]
+    scori order --path . [--stub-diff] [--lang X]
+    scori fix --path . [--apply] [--max-friction LABEL] [--lang X]
 """
 
 from __future__ import annotations
 
 import argparse
 import json as jsonlib
-import re
 import shutil
 import sys
 import time
@@ -35,6 +35,7 @@ from .config import ScoriConfig
 from .friction import compute
 from .history import compute_trends, load_history, save_snapshot
 from .lockfile import detect_update_conflicts, load_transitive_counts
+from .manifest_edit import is_writable, line_updater_for
 from .scanner import scan
 from .summarise import summarise
 
@@ -582,26 +583,6 @@ _LABEL_MAX_SCORE: dict[str, int] = {
 _BACKUP_DIR = ".scori-backup"
 
 
-def _update_line(line: str, package: str, new_version: str) -> str | None:
-    """Replace the version specifier for package in one manifest line.
-
-    Returns the rewritten line, or None if the package is not on this line.
-    Handles requirements.txt, pyproject.toml, and setup.cfg formats.
-    """
-    pkg_pat = r"[-_.]".join(re.escape(part) for part in re.split(r"[-_.]", package))
-    m = re.match(
-        r'^(\s*["\']?)(' + pkg_pat + r")(\[.*?\])?(\s*)"
-        r'(==|>=|~=|!=|<=|>|<)([^\s,;"\'\\]+)',
-        line,
-        re.IGNORECASE,
-    )
-    if not m:
-        return None
-    prefix = line[: m.start(5)]  # everything before the operator
-    suffix = line[m.end() :]  # everything after the version string
-    return f"{prefix}=={new_version}{suffix}"
-
-
 # Maps user-supplied source_file names to hardcoded safe literals so that
 # taint from remote data never reaches path construction.
 _SAFE_MANIFEST_NAMES: dict[str, str] = {
@@ -610,15 +591,29 @@ _SAFE_MANIFEST_NAMES: dict[str, str] = {
     "requirements-test.txt": "requirements-test.txt",
     "pyproject.toml": "pyproject.toml",
     "setup.cfg": "setup.cfg",
+    "package.json": "package.json",
+    "composer.json": "composer.json",
+    "go.mod": "go.mod",
+    "Cargo.toml": "Cargo.toml",
+    "packages.config": "packages.config",
+    "Gemfile": "Gemfile",
+    "pubspec.yaml": "pubspec.yaml",
 }
+# Project-specific filenames (e.g. MyApp.csproj) can't be hardcoded by literal
+# name, so this suffix is allowed as long as the basename is more than just
+# the suffix itself — Path(...).name already strips any directory component.
+_SAFE_MANIFEST_SUFFIX = ".csproj"
 
 
 def _safe_manifest_path(project_root: Path, source_file: str) -> Path | None:
     """Return the manifest path using a hardcoded filename, or None if not allowed."""
-    safe_name = _SAFE_MANIFEST_NAMES.get(Path(source_file).name)
-    if safe_name is None:
-        return None
-    return project_root.resolve() / safe_name
+    name = Path(source_file).name
+    safe_name = _SAFE_MANIFEST_NAMES.get(name)
+    if safe_name is not None:
+        return project_root.resolve() / safe_name
+    if name.endswith(_SAFE_MANIFEST_SUFFIX) and name != _SAFE_MANIFEST_SUFFIX:
+        return project_root.resolve() / name
+    return None
 
 
 def _backup_manifests(project_root: Path, source_files: set[str]) -> Path:
@@ -650,9 +645,17 @@ def _cmd_update(args: argparse.Namespace) -> int:
         console.print("[green]Rollback complete.[/]")
         return 0
 
-    deps = scan(args.path)
+    lang: str = getattr(args, "lang", "python")
+    if lang == "auto":
+        from .scanner import scan_all
+
+        deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        deps = load_ecosystem(lang).scan(args.path)
+    else:
+        deps = scan(args.path)
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
-    results = _compute_all(deps, project_root)
+    results = _compute_all(deps, project_root, lang=lang)
 
     max_score = (
         _LABEL_MAX_SCORE.get(args.max_friction.lower(), 100)
@@ -701,6 +704,23 @@ def _cmd_update(args: argparse.Namespace) -> int:
         )
         return 0
 
+    unwritable = sorted(
+        {
+            r["name"]
+            for r in to_update
+            if not is_writable(dep_map.get(r["name"].lower(), ""))
+        }
+    )
+    if unwritable:
+        console.print(
+            "[yellow]Skipping write-back — manifest format not yet supported "
+            f"for --apply: {', '.join(unwritable)}[/]"
+        )
+    to_update = [r for r in to_update if r["name"] not in unwritable]
+    if not to_update:
+        console.print("[green]No updates left to apply after filtering.[/]")
+        return 0
+
     # Backup then apply
     source_files = {
         dep_map[r["name"].lower()] for r in to_update if r["name"].lower() in dep_map
@@ -718,13 +738,14 @@ def _cmd_update(args: argparse.Namespace) -> int:
     applied = 0
     for sf, pkg_updates in by_file.items():
         manifest = _safe_manifest_path(project_root, sf)
-        if manifest is None or not manifest.exists():
+        updater = line_updater_for(sf)
+        if manifest is None or updater is None or not manifest.exists():
             continue
         original = manifest.read_text(encoding="utf-8")
         lines = original.splitlines(keepends=True)
         for name, latest in pkg_updates:
             for i, line in enumerate(lines):
-                new_line = _update_line(line, name, latest)
+                new_line = updater(line, name, latest)
                 if new_line is not None:
                     lines[i] = new_line
                     applied += 1
@@ -818,11 +839,19 @@ def _cmd_history(args: argparse.Namespace) -> int:
 
 def _cmd_order(args: argparse.Namespace) -> int:
     cfg = ScoriConfig.load(Path(args.path))
-    deps = scan(args.path)
+    lang: str = getattr(args, "lang", "python")
+    if lang == "auto":
+        from .scanner import scan_all
+
+        deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        deps = load_ecosystem(lang).scan(args.path)
+    else:
+        deps = scan(args.path)
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
     project_root = Path(args.path)
     results = _compute_all(
-        deps, project_root, stub_diff=getattr(args, "stub_diff", False)
+        deps, project_root, stub_diff=getattr(args, "stub_diff", False), lang=lang
     )
 
     # Filter to only those with available updates
@@ -912,9 +941,17 @@ def _cmd_fix(args: argparse.Namespace) -> int:
     cfg = ScoriConfig.load(Path(args.path))
     project_root = Path(args.path).resolve()
 
-    deps = scan(args.path)
+    lang: str = getattr(args, "lang", "python")
+    if lang == "auto":
+        from .scanner import scan_all
+
+        deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        deps = load_ecosystem(lang).scan(args.path)
+    else:
+        deps = scan(args.path)
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
-    results = _compute_all(deps, project_root)
+    results = _compute_all(deps, project_root, lang=lang)
 
     max_score = (
         _LABEL_MAX_SCORE.get(args.max_friction.lower(), 100)
@@ -979,6 +1016,17 @@ def _cmd_fix(args: argparse.Namespace) -> int:
         console.print(
             "\n[dim]Dry run — no PR created. Use --apply to open a GitHub PR.[/]"
         )
+        return 0
+
+    unwritable = sorted({name for name, _, _, sf in updatable if not is_writable(sf)})
+    if unwritable:
+        console.print(
+            "[yellow]Skipping write-back — manifest format not yet supported "
+            f"for --apply: {', '.join(unwritable)}[/]"
+        )
+    updatable = [u for u in updatable if u[0] not in unwritable]
+    if not updatable:
+        console.print("[green]No updates left to apply after filtering.[/]")
         return 0
 
     try:
@@ -1101,6 +1149,15 @@ def main(argv: list[str] | None = None) -> int:
         choices=["low", "medium", "high", "critical"],
         help="Only update deps at or below this label (low/medium/high/critical)",
     )
+    p_upd.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
     p_upd.set_defaults(func=_cmd_update)
 
     p_rep = sub.add_parser("report", help="Generate a friction report (HTML or JSON)")
@@ -1158,6 +1215,15 @@ def main(argv: list[str] | None = None) -> int:
         choices=["low", "medium", "high", "critical"],
         help="Only include deps at or below this label in the PR",
     )
+    p_fix.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
     p_fix.set_defaults(func=_cmd_fix)
 
     p_ord = sub.add_parser(
@@ -1168,6 +1234,15 @@ def main(argv: list[str] | None = None) -> int:
         "--stub-diff",
         action="store_true",
         help="Download wheels and diff .pyi stubs for API removal signals (slow)",
+    )
+    p_ord.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
     )
     p_ord.set_defaults(func=_cmd_order)
 
