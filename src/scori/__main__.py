@@ -18,6 +18,16 @@ Available commands:
                                   [--format table|json|dot] [--lang X]
     scori check --path . [--path REPO2 ...] [--paths-file FILE]
                           [--threshold N] [--lang X]
+    scori cache export [--output FILE]
+    scori cache import FILE
+
+`scori cache export`/`scori cache import` bundle/restore the on-disk
+fetch cache (`~/.cache/scori/`) as one archive — run scori once on a
+machine with internet access, copy the archive to an air-gapped CI
+runner, and import it there so the same run gets real data instead of
+every fetch failing. Only still-fresh entries are ever exported; import
+never overwrites a local file that's already at least as fresh as the
+archived copy.
 
 `--path` is repeatable and `--paths-file` (one path per line, '#'-comments
 and blank lines skipped) lists many more at once — both compose, for
@@ -1221,6 +1231,48 @@ def _cmd_check_one(args: argparse.Namespace, path: str) -> int:
     return 1 if any_fail else 0
 
 
+def _cmd_cache_export(args: argparse.Namespace) -> int:
+    from .cacheio import export_cache, summarize
+
+    before = summarize()
+    if before.file_count == 0:
+        console.print("[yellow]Cache is empty — nothing to export.[/]")
+        return 1
+    console.print(
+        f"Cache: {before.file_count} file(s), {before.total_bytes:,} bytes, "
+        f"ecosystems: {', '.join(before.prefixes) or '—'}"
+    )
+    result = export_cache(Path(args.output))
+    console.print(
+        f"[green]Exported {result.exported} fresh file(s) to {result.output}[/]"
+        + (
+            f" ({result.skipped_expired} expired file(s) skipped)"
+            if result.skipped_expired
+            else ""
+        )
+    )
+    return 0
+
+
+def _cmd_cache_import(args: argparse.Namespace) -> int:
+    from .cacheio import import_cache
+
+    archive = Path(args.archive)
+    if not archive.exists():
+        console.print(f"[red]Error: {archive} does not exist.[/]")
+        return 1
+    result = import_cache(archive)
+    console.print(
+        f"[green]Imported {result.imported} file(s)[/]"
+        + (
+            f", kept {result.skipped_local_fresher} already-fresher local file(s)"
+            if result.skipped_local_fresher
+            else ""
+        )
+    )
+    return 0
+
+
 def _cmd_graph(args: argparse.Namespace) -> int:
     paths = resolve_paths(args.path, getattr(args, "paths_file", None))
     if len(paths) == 1:
@@ -1751,6 +1803,28 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p_check.set_defaults(func=_cmd_check)
+
+    p_cache = sub.add_parser(
+        "cache", help="Export/import the on-disk fetch cache (air-gapped CI reuse)"
+    )
+    cache_sub = p_cache.add_subparsers(dest="cache_action", required=True)
+
+    p_cache_export = cache_sub.add_parser(
+        "export", help="Bundle every fresh cache file into one archive"
+    )
+    p_cache_export.add_argument(
+        "--output",
+        default="scori-cache.tar.gz",
+        metavar="FILE",
+        help="Archive path to write (default: scori-cache.tar.gz)",
+    )
+    p_cache_export.set_defaults(func=_cmd_cache_export)
+
+    p_cache_import = cache_sub.add_parser(
+        "import", help="Restore cache files from an export_cache archive"
+    )
+    p_cache_import.add_argument("archive", help="Archive path to import")
+    p_cache_import.set_defaults(func=_cmd_cache_import)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.16.0] - 2026-12-18
+
+### Added
+
+- **Cache export/import for air-gapped environments.** `scori cache
+  export [--output FILE]` (default `scori-cache.tar.gz`) bundles every
+  still-fresh file under `~/.cache/scori/` into one gzipped tar archive;
+  `scori cache import FILE` restores one. Lets a CI runner with no
+  internet access reuse a cache bundle fetched on a connected machine
+  instead of every PyPI/npm/GitHub/Docker Hub/etc. fetch failing. A cache
+  file already expired per `CACHE_TTL_SECONDS` is skipped at export time
+  rather than bundled as if it were fresh. Each archived member's
+  original mtime is preserved (not reset to import time), so TTL
+  freshness checks on the importing machine stay meaningful; import never
+  overwrites a local file that's already at least as fresh as the
+  archived copy, and every written file gets `chmod(0o600)` re-applied
+  regardless of what the archive preserved. New `src/scori/cacheio.py`
+  module; doesn't touch `~/.local/share/scori/history/` (a separate
+  directory — project score history, not the fetch cache).
+
 ## [2.15.0] - 2026-12-18
 
 ### Added

@@ -826,15 +826,35 @@ tick instead of hanging on the first one forever. A single `--path` (or
 none at all) is untouched — byte-for-byte the same output as before this
 feature, verified for every affected command.
 
+**v2.16.0 — cache export/import for air-gapped environments.** `scori
+cache export [--output FILE]` bundles every still-fresh (not yet expired
+per `CACHE_TTL_SECONDS`) file under `~/.cache/scori/` into one gzipped tar
+archive; `scori cache import FILE` restores one. Run scori once on a
+machine with internet access, copy the archive to an air-gapped CI runner
+that can't reach PyPI/npm/GitHub/Docker Hub/etc. at all, and import it
+there so the same run gets real data instead of every fetch failing. A
+stale entry is skipped entirely at export time rather than bundled —
+handing an air-gapped runner stale data presented as fresh would be worse
+than handing it nothing — and each member's original mtime is preserved
+inside the archive, not reset to "now," so TTL freshness checks on the
+importing machine evaluate the real age of the underlying data rather
+than treating every imported entry as freshly fetched. Import never lets
+a bundled file silently overwrite a local one that's already at least as
+fresh; every written file gets `chmod(0o600)` re-applied regardless of
+what the archive preserved, matching every cache writer's own privacy
+convention in this project. This is a directory-level backup/restore, not
+a per-signal one — the new `cacheio.py` never needs to understand any
+individual cache file's own JSON shape, only its path and mtime, and
+deliberately doesn't touch `~/.local/share/scori/history/` (project score
+history, a different directory entirely) — that's project state, not the
+fetch cache this feature targets.
+
 ## Other ideas (unprioritized)
 
-Five ideas approved for the next push after v2.15.0, queued here until
+Four ideas approved for the next push after v2.16.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.15.0 run just went through):
+lifecycle the v2.8.0–v2.16.0 run just went through):
 
-- **Cache export/import for air-gapped environments** — `scori cache
-  export`/`scori cache import` so a CI runner with no internet access can
-  reuse a cache bundle fetched elsewhere.
 - **Interactive TUI mode** — a terminal dashboard to browse friction
   results and trigger updates interactively, instead of only static
   table/JSON/HTML output.

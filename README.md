@@ -180,6 +180,30 @@ a `Repo: <path>` heading per repo. `scori check`'s exit code is `1` if
 the same tick instead of hanging on the first one forever. A single
 `--path` (or none at all) behaves exactly as it always has.
 
+### Cache export/import for air-gapped environments
+
+Every registry/GitHub/Docker Hub fetch scori makes is already cached on
+disk at `~/.cache/scori/`. `scori cache export`/`scori cache import`
+turn that directory into one portable archive, for a CI runner that
+can't reach the internet at all:
+
+```shell
+# on a machine with internet access
+scori friction --path .                       # populates the cache
+scori cache export --output scori-cache.tar.gz
+
+# copy scori-cache.tar.gz to the air-gapped runner, then:
+scori cache import scori-cache.tar.gz
+scori friction --path .                        # reuses the imported data
+```
+
+Only still-fresh cache entries (not yet expired per the 1-hour TTL) are
+bundled by `export` — a stale entry is skipped rather than handed to the
+air-gapped runner disguised as fresh. `import` never lets a bundled file
+overwrite a local one that's already at least as fresh, and every
+imported file keeps its original fetch timestamp, so TTL checks on the
+importing machine still evaluate the real age of the data.
+
 ### Supported manifest formats
 
 | Ecosystem | Manifests | Lockfiles |
