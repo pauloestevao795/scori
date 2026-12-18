@@ -39,7 +39,8 @@ scori friction --path . --ci                 # exit 1 if any score > 75
 scori friction --path . --ci --threshold 50  # stricter gate
 
 # Extra signals
-scori friction --path . --summarise          # LLM plain-language summary per update
+scori friction --path . --summarise          # LLM plain-language summary per High/Critical update
+scori friction --path . --digest             # one combined LLM brief covering every pending update
 scori friction --path . --stub-diff          # diff .pyi stubs for API removal signals (slow)
 
 # Restrict to one ecosystem when needed
@@ -203,6 +204,30 @@ air-gapped runner disguised as fresh. `import` never lets a bundled file
 overwrite a local one that's already at least as fresh, and every
 imported file keeps its original fetch timestamp, so TTL checks on the
 importing machine still evaluate the real age of the data.
+
+### Batch LLM digest
+
+`scori friction --digest` prints one combined, plain-language brief covering every pending update in a single LLM call — a complement to the per-dependency `--summarise` flag (one call per High/Critical dependency), not a replacement for it. The two flags are independent and may be used together or separately, and share the same opt-in Ollama → Claude → OpenAI backend chain:
+
+```shell
+scori friction --path . --digest
+```
+
+```
+                        scori — friction scores
+┏━━━━━━━━━┳━━━━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━━━━┓
+┃ Package ┃ Current ┃ Latest┃ Score ┃ Label    ┃
+┡━━━━━━━━━╇━━━━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━━━━┩
+│ six     │ 1.0.0   │ 1.17.0│    82 │ Critical │
+└─────────┴─────────┴───────┴───────┴──────────┘
+╭──────────────────── scori — update digest ─────────────────────╮
+│ Update `six` first — it's 16 years out of date and installs     │
+│ from an sdist (no prebuilt wheel), so the build backend runs    │
+│ locally. Low risk otherwise; no CVEs or breaking signals found. │
+╰───────────────────────────────────────────────────────────────╯
+```
+
+Covers every dependency that isn't already up to date (same definition `scori monitor` uses), a broader net than `--summarise`'s High/Critical-only filter. Each dependency contributes one compact line with only its firing signals (CVEs, breaking signals, months outdated, license incompatibility, install-script risk, typosquat risk, a thin maintainer count); input is capped to the top 25 dependencies by score, with the rest folded into a one-line footnote, rather than risking an unbounded prompt or making more LLM calls. "No pending updates" and "no LLM backend reachable" both print a clear message instead of a crash or a silent no-op.
 
 ### Supported manifest formats
 

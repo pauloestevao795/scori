@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.17.0] - 2026-12-18
+
+### Added
+
+- **Batch LLM digest.** `scori friction --digest` prints one combined,
+  plain-language brief covering every pending update in a single LLM
+  call, complementing (not replacing) `--summarise`'s (v0.5) existing
+  one-call-per-High/Critical-dependency blurbs — the two flags are
+  independent and may be used together or separately, sharing the same
+  Ollama → Claude → OpenAI backend chain. Covers every dependency that
+  isn't already up to date (the same definition `scori monitor` uses),
+  a broader net than `--summarise`'s High/Critical-only filter. Each
+  dependency contributes one compact line with only its firing signals
+  (CVEs, breaking signals, months outdated, license incompatibility,
+  install-script risk, typosquat risk, thin maintainer count); input is
+  capped to the top 25 dependencies by score, with the rest folded into
+  a one-line footnote, rather than risking an unbounded prompt or adding
+  more LLM calls. Prints as its own panel after the normal table; both
+  "no pending updates" and "no LLM backend reachable" print a clear
+  message instead of a crash or silent no-op.
+
 ## [2.16.0] - 2026-12-18
 
 ### Added

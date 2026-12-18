@@ -849,18 +849,42 @@ deliberately doesn't touch `~/.local/share/scori/history/` (project score
 history, a different directory entirely) — that's project state, not the
 fetch cache this feature targets.
 
+**v2.17.0 — batch LLM digest.** `scori friction --digest` prints one
+combined, plain-language brief covering every pending update in a single
+LLM call, instead of `--summarise`'s (v0.5) one-call-per-High/Critical-
+dependency blurbs — reading a dozen separate little summaries back to
+back doesn't answer "what should I actually do this week," one cohesive
+prioritized brief does. The two flags are independent (either, both, or
+neither) and share the exact same Ollama → Claude → OpenAI backend
+chain `summarise()` already had; `--digest` covers *every* pending
+dependency (the same "pending" definition `scori monitor` already uses —
+`current_version != latest_version`, excluding unresolved `0.0.0`), a
+deliberately broader net than `--summarise`'s High/Critical-only filter,
+per the approved scope. Each dependency contributes one compact line
+(`name: current → latest | score label | signals`) with only the signals
+that actually fired (CVEs, breaking signals, months outdated, license
+incompatibility, install-script risk, typosquat risk, a thin maintainer
+count) — a clean dependency doesn't clutter the prompt with "False"/
+"None" noise. Rather than risk cramming an unbounded pending list into
+one prompt, or solving that by adding more LLM calls (which would defeat
+the whole point — one cohesive brief, not a pile of blurbs to read
+instead of a pile of blurbs), input is capped: only the top 25
+dependencies by score get a full detail line, with the rest folded into
+a one-line "...and N more lower-risk pending updates" footnote. The
+digest prints as its own panel after the normal table — a complement to
+the detailed data, not a replacement for it — and "no pending updates"/
+"no LLM backend reachable" both print a clear one-line message rather
+than a crash or a silent no-op.
+
 ## Other ideas (unprioritized)
 
-Four ideas approved for the next push after v2.16.0, queued here until
+Three ideas approved for the next push after v2.17.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.16.0 run just went through):
+lifecycle the v2.8.0–v2.17.0 run just went through):
 
 - **Interactive TUI mode** — a terminal dashboard to browse friction
   results and trigger updates interactively, instead of only static
   table/JSON/HTML output.
-- **Batch LLM digest** — extend the existing per-package `--summarise`
-  (v0.5) into a single plain-language digest covering every pending
-  update in one run.
 - **IDE inline hints** — show a dependency's friction score next to its
   declaration in the manifest, inside the editor. Unlike every other item
   here, this isn't a feature of the `scori` Python package itself — it's

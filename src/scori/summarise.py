@@ -42,7 +42,7 @@ def _try_ollama(prompt: str) -> str | None:
         return None
 
 
-def _try_claude(prompt: str) -> str | None:
+def _try_claude(prompt: str, max_tokens: int = 200) -> str | None:
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
     if not api_key:
         return None
@@ -56,7 +56,7 @@ def _try_claude(prompt: str) -> str | None:
             },
             json={
                 "model": _CLAUDE_MODEL,
-                "max_tokens": 200,
+                "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": prompt}],
             },
             timeout=_TIMEOUT,
@@ -70,7 +70,7 @@ def _try_claude(prompt: str) -> str | None:
         return None
 
 
-def _try_openai(prompt: str) -> str | None:
+def _try_openai(prompt: str, max_tokens: int = 200) -> str | None:
     api_key = os.environ.get("OPENAI_API_KEY", "")
     if not api_key:
         return None
@@ -84,7 +84,7 @@ def _try_openai(prompt: str) -> str | None:
             json={
                 "model": _OPENAI_MODEL,
                 "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 200,
+                "max_tokens": max_tokens,
             },
             timeout=_TIMEOUT,
         )
@@ -113,6 +113,60 @@ def summarise(name: str, current: str, latest: str, text: str) -> str:
         return result
 
     result = _try_openai(prompt)
+    if result:
+        return result
+
+    return ""
+
+
+_DIGEST_MAX_TOKENS = 500
+
+
+def _make_digest_prompt(lines: list[str], omitted_count: int) -> str:
+    omitted_note = (
+        f"\n...and {omitted_count} more lower-risk pending update(s), not "
+        "shown individually above."
+        if omitted_count
+        else ""
+    )
+    return (
+        "You are a senior software engineer triaging pending dependency "
+        "updates for a project. Based only on the data below, write a "
+        "short, prioritized, plain-language brief (max 8 lines) a "
+        "developer can read in 30 seconds: what's most urgent, what's "
+        "risky, and a suggested order of action. Do not invent specifics "
+        "that aren't in the data below.\n\n"
+        "Pending updates (name: current → latest | score label | signals):\n"
+        + "\n".join(lines)
+        + omitted_note
+    )
+
+
+def summarise_digest(lines: list[str], omitted_count: int = 0) -> str:
+    """One combined, plain-language brief covering every pending update at
+    once, instead of `summarise()`'s one-LLM-call-per-dependency blurbs.
+
+    `lines` is one pre-formatted "name: current → latest | score label |
+    signals" line per pending dependency the caller wants detailed (the
+    caller is responsible for any cap on how many get full detail — this
+    function only renders what it's given, plus `omitted_count` as a
+    one-line footnote for whatever was left out). Same provider order as
+    `summarise()` (Ollama → Claude → OpenAI); "" on total failure (no
+    backend configured/reachable), never a fabricated digest.
+    """
+    if not lines:
+        return ""
+    prompt = _make_digest_prompt(lines, omitted_count)
+
+    result = _try_ollama(prompt)
+    if result:
+        return result
+
+    result = _try_claude(prompt, max_tokens=_DIGEST_MAX_TOKENS)
+    if result:
+        return result
+
+    result = _try_openai(prompt, max_tokens=_DIGEST_MAX_TOKENS)
     if result:
         return result
 

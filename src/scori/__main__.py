@@ -4,7 +4,7 @@ Available commands:
     scori scan --path .
     scori friction --path . [--path REPO2 ...] [--paths-file FILE]
                              [--format json|table|html|markdown|cyclonedx]
-                             [--include-prereleases]
+                             [--summarise] [--digest] [--include-prereleases]
     scori monitor --path . [--path REPO2 ...] [--paths-file FILE]
                             [--watch [--interval N]]
     scori update --path . [--dry-run | --apply [--max-friction LABEL]
@@ -34,6 +34,11 @@ and blank lines skipped) lists many more at once — both compose, for
 scanning several repositories/a monorepo's many projects in one run
 instead of one invocation per repo. A single `--path` (or none at all)
 behaves exactly as before this feature existed.
+
+`--digest` prints one combined, plain-language LLM brief covering every
+pending update at once (one LLM call), unlike `--summarise`'s one call
+per High/Critical dependency — the two flags are independent and may be
+used together or separately.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from html import escape as _esc
 from pathlib import Path
 
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
 
 from . import __version__
@@ -63,7 +69,7 @@ from .lockfile import detect_update_conflicts, load_transitive_counts
 from .manifest_edit import is_writable, line_updater_for
 from .multirepo import resolve_paths
 from .scanner import scan
-from .summarise import summarise
+from .summarise import summarise, summarise_digest
 
 _LANG_CHOICES = ["auto", "python", *ECOSYSTEMS.keys()]
 
@@ -366,6 +372,77 @@ def _summarise_result(r: FrictionResult) -> str:
     return summarise(r["name"], r["current_version"], r["latest_version"], text)
 
 
+_DIGEST_MAX_DETAILED = 25
+
+
+def _digest_line(r: FrictionResult) -> str:
+    """One compact "name: current → latest | score label | signals" line
+    for the batch LLM digest — only signals that actually fired are
+    listed, so a clean dependency doesn't clutter the prompt with a wall
+    of "False"/"None" noise."""
+    signals: list[str] = []
+    if r["cve_current"]:
+        signals.append(f"{r['cve_current']} CVE(s)")
+    if r["breaking_signals"]:
+        signals.append(f"{len(r['breaking_signals'])} breaking signal(s)")
+    if r["months_outdated"] >= 1:
+        signals.append(f"{r['months_outdated']:.0f}mo outdated")
+    if r["license_incompatible"]:
+        signals.append("license-incompatible")
+    if r["install_script_risk"]:
+        signals.append("risky install script")
+    if r["typosquat_risk"]:
+        signals.append(f"possible typosquat of {r['typosquat_similar_to']}")
+    if r["active_maintainers"] is not None and r["active_maintainers"] <= 1:
+        signals.append(f"{r['active_maintainers']} active maintainer(s)")
+    signal_text = f" | {', '.join(signals)}" if signals else ""
+    return (
+        f"{r['name']}: {r['current_version']} → {r['latest_version']} | "
+        f"score={r['score']} {r['label']}{signal_text}"
+    )
+
+
+def _print_digest(results: list[FrictionResult]) -> None:
+    """Print one combined, plain-language brief covering every pending
+    update at once (`scori friction --digest`) — a complement to the
+    detailed per-dependency table printed just before it, not a
+    replacement for it. Covers every pending dependency (same "pending"
+    definition `scori monitor` already uses), not just High/Critical like
+    the existing per-package `--summarise`, matching the approved scope:
+    "every pending update," not a repeat of `--summarise`'s narrower net.
+    """
+    pending = [
+        r
+        for r in results
+        if r["current_version"] != r["latest_version"]
+        and r["current_version"] != "0.0.0"
+    ]
+    if not pending:
+        console.print("[green]No pending updates — nothing to digest.[/]")
+        return
+
+    # Cap how many dependencies get full detail in the prompt rather than
+    # cramming an unbounded list into one call — the rest are folded into
+    # a one-line footnote instead. Solves "too many pending deps" by
+    # trimming input, not by adding more LLM calls — a second call would
+    # defeat this feature's whole point (one cohesive brief, not a pile of
+    # per-package blurbs to read instead of a pile of per-package blurbs).
+    pending.sort(key=lambda r: r["score"], reverse=True)
+    detailed = pending[:_DIGEST_MAX_DETAILED]
+    omitted = pending[_DIGEST_MAX_DETAILED:]
+    lines = [_digest_line(r) for r in detailed]
+
+    digest = summarise_digest(lines, omitted_count=len(omitted))
+    console.print()
+    if digest:
+        console.print(Panel(digest, title="scori — update digest", expand=False))
+    else:
+        console.print(
+            "[yellow]No LLM backend available for --digest — set "
+            "ANTHROPIC_API_KEY or OPENAI_API_KEY, or run Ollama locally.[/]"
+        )
+
+
 def _cmd_friction(args: argparse.Namespace) -> int:
     paths = resolve_paths(args.path, getattr(args, "paths_file", None))
     if len(paths) == 1:
@@ -421,6 +498,8 @@ def _cmd_friction_one(args: argparse.Namespace, path: str) -> int:
                     summary = _summarise_result(r)
                     if summary:
                         console.print(f"  [bold]{r['name']}[/]: [dim]{summary}[/]")
+        if getattr(args, "digest", False):
+            _print_digest(results)
     if args.ci:
         over = [r for r in results if r["score"] > threshold]
         if over:
@@ -505,6 +584,8 @@ def _cmd_friction_multi(args: argparse.Namespace, paths: list[str]) -> int:
                         summary = _summarise_result(r)
                         if summary:
                             console.print(f"  [bold]{r['name']}[/]: [dim]{summary}[/]")
+            if getattr(args, "digest", False):
+                _print_digest(results)
 
     if args.ci:
         any_over = False
@@ -1505,6 +1586,14 @@ def main(argv: list[str] | None = None) -> int:
         "--summarise",
         action="store_true",
         help="Print LLM summaries for High/Critical dependencies (table format only)",
+    )
+    p_fric.add_argument(
+        "--digest",
+        action="store_true",
+        help=(
+            "Print one combined LLM brief covering every pending update"
+            " (table format only; independent of --summarise)"
+        ),
     )
     p_fric.add_argument(
         "--stub-diff",
