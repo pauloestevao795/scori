@@ -904,14 +904,39 @@ single reasonable default to guess at without a real instance to validate
 against, so `--tracker jira` errors immediately with a clear message
 rather than shipping a half-working guess.
 
+**v2.19.0 — `scori tui`.** The last of the ten approved ideas actually
+implemented in this push (IDE inline hints, below, stays excluded
+pending its own scoping conversation). An interactive terminal dashboard
+— browse friction results, sort by score or name (`s`), filter to
+High/Critical only (`f`), move the selection (`j`/`k`/arrows), open a
+full details view for the selected dependency (Enter — everything the
+table view has no room for: CVEs, breaking signals, license, Scorecard,
+maintainer activity, ...), mark dependencies for update (space), and
+apply every marked update in place (`a`). Built on stdlib `curses`, not
+a new dependency — this project's `pyproject.toml` makes no explicit
+Windows-support claim (no `Operating System ::` classifier), so a
+dependency-free choice that happens not to work on Windows without the
+separate `windows-curses` package is defensible, and `scori tui` catches
+the resulting `ImportError` there with a clear message rather than a
+crash. "Trigger updates interactively" reuses the exact same
+`is_writable`/`line_updater_for`/`_safe_manifest_path`/
+`_backup_manifests` primitives `scori update --apply` is already built
+on, via a new `apply_single_dependency_update()` — a one-dependency-at-a-
+time sibling to `_cmd_update`'s own batch-grouped-by-file loop, not a
+reimplementation of it, so the same ecosystems that are read-only for
+`scori update --apply` are read-only here too, with a clear in-app
+message rather than a silent no-op. A snapshot view of one scan's
+results — there's no `--watch`-equivalent live refresh; re-run `scori
+tui` to refresh. All state logic (sort/filter/selection/marking/apply)
+lives in plain functions with no `curses` call in them, specifically so
+it's unit-tested without a real terminal; only the thin rendering/input
+loop itself touches `curses`, and isn't independently tested.
+
 ## Other ideas (unprioritized)
 
-Two ideas approved for the v2.8.0–v2.18.0 push remain queued, one of
-which is excluded from the normal pick-up-next lifecycle:
+One idea approved for the v2.8.0–v2.19.0 push remains queued, excluded
+from the normal pick-up-next lifecycle:
 
-- **Interactive TUI mode** — a terminal dashboard to browse friction
-  results and trigger updates interactively, instead of only static
-  table/JSON/HTML output.
 - **IDE inline hints** — show a dependency's friction score next to its
   declaration in the manifest, inside the editor. Unlike every other item
   here, this isn't a feature of the `scori` Python package itself — it's

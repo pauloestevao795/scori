@@ -23,6 +23,15 @@ Available commands:
                           [--threshold N] [--lang X]
     scori cache export [--output FILE]
     scori cache import FILE
+    scori tui --path . [--lang X]
+
+`scori tui` is an interactive terminal dashboard over one scan's results
+(curses-based, stdlib only) — browse, sort (`s`), filter to High/Critical
+(`f`), inspect full details (Enter), mark dependencies for update
+(space), and apply every marked update in place (`a`), the same
+`--apply` mechanism `scori update` itself uses. A snapshot view of one
+scan, not a live `--watch`-style refresh; single `--path` only, not a
+multi-repo aggregate like the other commands below.
 
 `scori cache export`/`scori cache import` bundle/restore the on-disk
 fetch cache (`~/.cache/scori/`) as one archive — run scori once on a
@@ -1077,6 +1086,88 @@ def _cmd_update(args: argparse.Namespace) -> int:
     return 0
 
 
+def apply_single_dependency_update(
+    project_root: Path, name: str, latest: str, source_file: str
+) -> str:
+    """Apply one dependency's version update to its manifest, reusing the
+    exact same safety primitives `scori update --apply` is built on
+    (`is_writable`, `line_updater_for`, `_safe_manifest_path`,
+    `_backup_manifests`) — written separately from `_cmd_update`'s own
+    loop because that one intentionally groups updates by file to read
+    and write each manifest exactly once across a whole batch, which
+    doesn't fit `scori tui`'s one-dependency-at-a-time "apply marked
+    update" action. Returns a short, human-readable outcome message for
+    every expected failure mode (unwritable ecosystem, missing manifest,
+    no matching line, the same shrink-safety check `scori update` already
+    has) rather than raising — only a genuine, unexpected I/O error
+    propagates.
+    """
+    if not is_writable(source_file):
+        return f"{name}: manifest format not supported for --apply ({source_file})"
+    manifest = _safe_manifest_path(project_root, source_file)
+    if manifest is None or not manifest.exists():
+        return f"{name}: manifest not found ({source_file})"
+    updater = line_updater_for(source_file)
+    if updater is None:
+        return f"{name}: no updater available for {source_file}"
+
+    _backup_manifests(project_root, {source_file})
+    original = manifest.read_text(encoding="utf-8")
+    lines = original.splitlines(keepends=True)
+    applied = False
+    for i, line in enumerate(lines):
+        new_line = updater(line, name, latest)
+        if new_line is not None:
+            lines[i] = new_line
+            applied = True
+            break
+    if not applied:
+        return f"{name}: no matching line found in {source_file}"
+    updated = "".join(lines)
+    if len(updated) < len(original):
+        return f"{name}: safety check failed (file would shrink), not written"
+    manifest.write_text(updated, encoding="utf-8")
+    return f"{name}: updated to {latest} in {source_file}"
+
+
+def _cmd_tui(args: argparse.Namespace) -> int:
+    try:
+        import curses  # noqa: F401
+    except ImportError:
+        console.print(
+            "[red]scori tui requires the stdlib curses module, which isn't "
+            "available on this platform (e.g. Windows without the separate "
+            "windows-curses package).[/]"
+        )
+        return 1
+
+    project_root = Path(args.path).resolve()
+    cfg = ScoriConfig.load(project_root)
+    lang: str = getattr(args, "lang", "auto")
+    if lang == "auto":
+        from .scanner import scan_all
+
+        deps = scan_all(args.path)
+    elif lang in ECOSYSTEMS:
+        deps = load_ecosystem(lang).scan(args.path)
+    else:
+        deps = scan(args.path)
+    deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
+    results = _compute_all(deps, project_root, lang=lang)
+    apply_license_compliance(results, project_root)
+
+    if not results:
+        console.print("[yellow]No dependencies found.[/]")
+        return 0
+
+    dep_map = {d["name"].lower(): d["source_file"] for d in deps}
+
+    from .tui import run_tui
+
+    run_tui(results, project_root, dep_map)
+    return 0
+
+
 _TREND_COLOR: dict[str, str] = {
     "↑": "red",
     "↓": "green",
@@ -2067,6 +2158,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_cache_import.add_argument("archive", help="Archive path to import")
     p_cache_import.set_defaults(func=_cmd_cache_import)
+
+    p_tui = sub.add_parser(
+        "tui",
+        help="Interactive terminal dashboard over one scan's friction results",
+    )
+    p_tui.add_argument(
+        "--path",
+        default=".",
+        help=(
+            "Path to the target project (single path only — not a"
+            " multi-repo aggregate like other commands)"
+        ),
+    )
+    p_tui.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
+    p_tui.set_defaults(func=_cmd_tui)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.19.0] - 2026-12-18
+
+### Added
+
+- **`scori tui`.** An interactive terminal dashboard (stdlib `curses`, no
+  new dependency) over one scan's friction results: browse, sort by
+  score or name (`s`), filter to High/Critical only (`f`), move the
+  selection (`j`/`k`/arrows), open a full details view for the selected
+  dependency (Enter), mark dependencies for update (space), and apply
+  every marked update in place (`a`). "Apply" reuses the exact same
+  `is_writable`/`line_updater_for`/`_safe_manifest_path`/
+  `_backup_manifests` primitives `scori update --apply` is already built
+  on via a new `apply_single_dependency_update()`, so the same
+  ecosystems that are read-only for `scori update --apply` are read-only
+  here too. A snapshot view of one scan — no live `--watch`-equivalent
+  refresh. Not available on a platform without `curses` (e.g. Windows
+  without the separate `windows-curses` package) — errors with a clear
+  message rather than crashing.
+
 ## [2.18.0] - 2026-12-18
 
 ### Added

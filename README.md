@@ -108,6 +108,9 @@ scori graph PACKAGE --path . --format dot | dot -Tpng -o blast-radius.png
 scori check --path .
 scori check --path . --threshold 50
 
+# Interactive terminal dashboard over one scan's results
+scori tui --path .
+
 # List all detected dependencies
 scori scan --path .
 
@@ -246,6 +249,27 @@ scori file-issues --path . --apply --threshold 50
 ```
 
 Note the filter direction is the *opposite* of `fix`'s `--max-friction` (a safety ceiling on what's safe to auto-edit, "at or below") — this command flags what's risky enough to need a human, "at or above," reusing `scori check`/`friction --ci`'s `--threshold` convention instead. Each issue body includes current/latest version, score and label, and every signal that fired (CVEs, breaking signals, months outdated, license incompatibility, install-script risk, typosquat risk, Scorecard, maintainer activity). Repeated runs don't pile up duplicates — a dependency that already has a matching open `scori: update <package> (...)` issue is skipped. `--tracker jira` is a documented, not-yet-implemented option: unlike `GITHUB_TOKEN`'s universal no-account convention, Jira needs org-specific configuration with no reasonable default to guess at, so it errors immediately with a clear message instead of a guessed implementation.
+
+### Interactive dashboard: `scori tui`
+
+```shell
+scori tui --path .
+scori tui --path . --lang npm
+```
+
+A terminal dashboard over one scan's results — a snapshot, not a live `--watch`-style refresh; re-run to refresh. Built on the stdlib `curses` module, not a new dependency (not available on Windows without the separate `windows-curses` package — `scori tui` prints a clear message instead of crashing there).
+
+| Key | Action |
+| --- | --- |
+| `j`/`k` or ↓/↑ | Move the selection |
+| `Enter` | Full details for the selected dependency (CVEs, breaking signals, license, Scorecard, maintainer activity, ...) |
+| `space` | Mark/unmark the selected dependency for update |
+| `s` | Toggle sort: score ↔ name |
+| `f` | Toggle filter: all ↔ High/Critical only |
+| `a` | Apply every marked update in place |
+| `q` / `Esc` | Quit |
+
+"Apply" reuses the exact same manifest-writing mechanism `scori update --apply` uses — the same ecosystems that are read-only there are read-only here too, with a clear in-app message rather than a silent no-op.
 
 ### Supported manifest formats
 
