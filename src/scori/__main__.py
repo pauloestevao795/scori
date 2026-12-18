@@ -5,6 +5,7 @@ Available commands:
     scori friction --path . [--path REPO2 ...] [--paths-file FILE]
                              [--format json|table|html|markdown|cyclonedx]
                              [--summarise] [--digest] [--include-prereleases]
+                             [--verbose]
     scori monitor --path . [--path REPO2 ...] [--paths-file FILE]
                             [--watch [--interval N]]
     scori update --path . [--dry-run | --apply [--max-friction LABEL]
@@ -52,6 +53,16 @@ pending update at once (one LLM call), unlike `--summarise`'s one call
 per High/Critical dependency — the two flags are independent and may be
 used together or separately.
 
+`scori friction`'s default table (format `table`, the default format)
+shows Package/Current/Latest/Jump/Score/Label/Vuln plus one consolidated
+Risks column (license incompatibility, install-script risk, typosquat
+risk — rare for most dependency sets, so folded into one column instead
+of three that are usually empty) — this keeps the table readable at a
+normal terminal width. `--verbose` restores the full Scorecard/License/
+Install/Typo/Maintainers breakdown as separate columns instead. Every
+other format (`json`, `cyclonedx`, `html`, `markdown`) always carries the
+full per-signal detail regardless of `--verbose`.
+
 `scori file-issues` is the alternative to `scori fix` for teams that
 don't want scori editing the codebase at all: one GitHub issue per
 dependency scoring at or above `--threshold` (default 75), instead of a
@@ -65,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import json as jsonlib
+import os
 import shutil
 import sys
 import time
@@ -82,7 +94,7 @@ from . import __version__
 from ._registry import ECOSYSTEMS, load_ecosystem
 from ._types import Dependency, FrictionResult
 from .config import ScoriConfig
-from .friction import compute
+from .friction import compute, rate_limit_hit_count
 from .history import compute_trends, load_history, save_snapshot
 from .license_policy import apply_license_compliance
 from .lockfile import detect_update_conflicts, load_transitive_counts
@@ -255,7 +267,29 @@ def _fmt_maintainers(active: int | None, days: int | None) -> str:
     return " · ".join(parts)
 
 
-def _format_table(results: list[FrictionResult]) -> None:
+def _fmt_risks(r: FrictionResult) -> str:
+    """Consolidated red-flag column for the compact default table — folds
+    the three rare binary risk signals (license incompatibility,
+    install-script risk, typosquat risk) that are "—" for the
+    overwhelming majority of dependencies into one column instead of
+    three mostly-empty ones. Scorecard/License-id/Maintainers (not rare,
+    but also not alarming on their own) move to `--verbose` instead. Full
+    per-signal detail is always available via `--format json`,
+    `--format cyclonedx`, `--format html`, `--format markdown`, or
+    `--verbose`."""
+    flags: list[str] = []
+    if r["license_incompatible"]:
+        flags.append(f"license ({r['license']})" if r["license"] else "license")
+    if r["install_script_risk"]:
+        flags.append("install-script")
+    if r["typosquat_risk"]:
+        flags.append(f"typo→{r['typosquat_similar_to']}")
+    if not flags:
+        return "—"
+    return f"[red]⚠ {', '.join(flags)}[/]"
+
+
+def _format_table(results: list[FrictionResult], verbose: bool = False) -> None:
     table = Table(title="scori — friction scores")
     table.add_column("Package", overflow="fold")
     table.add_column("Current")
@@ -264,11 +298,14 @@ def _format_table(results: list[FrictionResult]) -> None:
     table.add_column("Score", justify="right")
     table.add_column("Label")
     table.add_column("Vuln", justify="center")
-    table.add_column("Scorecard", justify="right")
-    table.add_column("License")
-    table.add_column("Install", justify="center")
-    table.add_column("Typo")
-    table.add_column("Maintainers")
+    if verbose:
+        table.add_column("Scorecard", justify="right")
+        table.add_column("License")
+        table.add_column("Install", justify="center")
+        table.add_column("Typo")
+        table.add_column("Maintainers")
+    else:
+        table.add_column("Risks")
     color_map = {
         "Low": "green",
         "Medium": "yellow",
@@ -278,7 +315,7 @@ def _format_table(results: list[FrictionResult]) -> None:
     }
     for r in results:
         color = color_map.get(r["label"], "white")
-        table.add_row(
+        row = [
             r["name"],
             r["current_version"],
             r["latest_version"],
@@ -286,13 +323,28 @@ def _format_table(results: list[FrictionResult]) -> None:
             f"[{color}]{r['score']}[/]",
             f"[{color}]{r['label']}[/]",
             _fmt_cves(r["cve_current"], r["cve_latest"]),
-            _fmt_scorecard(r["scorecard_score"]),
-            _fmt_license(r["license"], r["license_incompatible"]),
-            _fmt_install_script(r["install_script_risk"]),
-            _fmt_typosquat(r["typosquat_risk"], r["typosquat_similar_to"]),
-            _fmt_maintainers(r["active_maintainers"], r["days_since_last_commit"]),
-        )
+        ]
+        if verbose:
+            row.extend(
+                [
+                    _fmt_scorecard(r["scorecard_score"]),
+                    _fmt_license(r["license"], r["license_incompatible"]),
+                    _fmt_install_script(r["install_script_risk"]),
+                    _fmt_typosquat(r["typosquat_risk"], r["typosquat_similar_to"]),
+                    _fmt_maintainers(
+                        r["active_maintainers"], r["days_since_last_commit"]
+                    ),
+                ]
+            )
+        else:
+            row.append(_fmt_risks(r))
+        table.add_row(*row)
     console.print(table)
+    if not verbose:
+        console.print(
+            "[dim]Tip: pass --verbose for the full Scorecard/License/"
+            "Install/Typo/Maintainers breakdown.[/]"
+        )
 
 
 def _fmt_cves_plain(current: int, latest: int) -> str:
@@ -473,7 +525,7 @@ def _cmd_friction(args: argparse.Namespace) -> int:
 def _cmd_friction_one(args: argparse.Namespace, path: str) -> int:
     cfg = ScoriConfig.load(Path(path))
     threshold = args.threshold if args.threshold != 75 else cfg.threshold
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
 
     if lang == "auto":
         from .scanner import scan_all
@@ -508,7 +560,7 @@ def _cmd_friction_one(args: argparse.Namespace, path: str) -> int:
     elif args.format == "markdown":
         print(_format_markdown(results, threshold=threshold))
     else:
-        _format_table(results)
+        _format_table(results, verbose=getattr(args, "verbose", False))
         if args.summarise:
             flagged = [r for r in results if r["label"] in ("High", "Critical")]
             if flagged:
@@ -539,7 +591,7 @@ def _cmd_friction_multi(args: argparse.Namespace, paths: list[str]) -> int:
     independently), then combine for display. FrictionResult itself is
     never extended with a repo field (see multirepo.py's docstring) — each
     result is paired with its source repo only at this display layer."""
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
     repo_results: list[tuple[str, list[FrictionResult]]] = []
     repo_thresholds: dict[str, int] = {}
 
@@ -594,7 +646,7 @@ def _cmd_friction_multi(args: argparse.Namespace, paths: list[str]) -> int:
     else:
         for repo, results in repo_results:
             console.print(f"\n[bold cyan]Repo: {repo}[/]")
-            _format_table(results)
+            _format_table(results, verbose=getattr(args, "verbose", False))
             if args.summarise:
                 flagged = [r for r in results if r["label"] in ("High", "Critical")]
                 if flagged:
@@ -670,7 +722,7 @@ def _format_monitor_table(results: list[FrictionResult]) -> None:
 
 def _cmd_monitor(args: argparse.Namespace) -> int:
     paths = resolve_paths(args.path, getattr(args, "paths_file", None))
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
     single = len(paths) == 1
     # Loaded once, outside the --watch loop, for every path — same timing
     # as the single-repo code this replaces (a .scori.toml edit mid-watch
@@ -965,7 +1017,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
         console.print("[green]Rollback complete.[/]")
         return 0
 
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
     if lang == "auto":
         from .scanner import scan_all
 
@@ -1253,7 +1305,7 @@ def _cmd_order(args: argparse.Namespace) -> int:
 
 def _cmd_order_one(args: argparse.Namespace, path: str) -> int:
     cfg = ScoriConfig.load(Path(path))
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
     if lang == "auto":
         from .scanner import scan_all
 
@@ -1535,7 +1587,7 @@ def _cmd_fix_one(args: argparse.Namespace, path: str) -> int:
     cfg = ScoriConfig.load(Path(path))
     project_root = Path(path).resolve()
 
-    lang: str = getattr(args, "lang", "python")
+    lang: str = getattr(args, "lang", "auto")
     if lang == "auto":
         from .scanner import scan_all
 
@@ -1795,6 +1847,15 @@ def main(argv: list[str] | None = None) -> int:
         "--stub-diff",
         action="store_true",
         help="Download wheels and diff .pyi stubs for API removal signals (slow)",
+    )
+    p_fric.add_argument(
+        "--verbose",
+        action="store_true",
+        help=(
+            "Table format only: show the full Scorecard/License/Install/"
+            "Typo/Maintainers breakdown instead of the consolidated Risks"
+            " column (default: compact)"
+        ),
     )
     p_fric.add_argument(
         "--lang",
@@ -2183,7 +2244,16 @@ def main(argv: list[str] | None = None) -> int:
     p_tui.set_defaults(func=_cmd_tui)
 
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    exit_code = int(args.func(args))
+    hits = rate_limit_hit_count()
+    if hits and not os.environ.get("GITHUB_TOKEN"):
+        print(
+            f"Hint: hit GitHub's unauthenticated API rate limit ({hits} "
+            "call(s) this run, 60/hour without a token). Set GITHUB_TOKEN"
+            " for 5000/hour — a token with no special scopes works.",
+            file=sys.stderr,
+        )
+    return exit_code
 
 
 if __name__ == "__main__":

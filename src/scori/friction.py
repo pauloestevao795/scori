@@ -290,6 +290,32 @@ def _gh_headers() -> dict[str, str]:
     return headers
 
 
+_rate_limit_hits = 0
+
+
+def _record_if_rate_limited(response: requests.Response) -> None:
+    """Count a GitHub REST API call refused for being rate-limited (not a
+    real 404/permissions/network error) so the CLI can print one
+    aggregated hint after a run instead of silently turning every signal
+    into "Unknown" with no explanation of why. GitHub's documented way to
+    tell a rate-limit 403 apart from a plain permissions 403: the primary
+    rate limit always sets `X-RateLimit-Remaining: 0`; the secondary
+    (abuse) limit sets `Retry-After` instead."""
+    global _rate_limit_hits
+    if response.status_code == 403 and (
+        response.headers.get("X-RateLimit-Remaining") == "0"
+        or "Retry-After" in response.headers
+    ):
+        _rate_limit_hits += 1
+
+
+def rate_limit_hit_count() -> int:
+    """GitHub REST API calls refused as rate-limited so far in this
+    process. Module-level and never reset mid-process — fine since scori
+    is a one-shot CLI, one process per run."""
+    return _rate_limit_hits
+
+
 def _fetch_pypi(package: str) -> dict[str, Any]:
     url = f"https://pypi.org/pypi/{quote(package, safe='')}/json"
     r = requests.get(url, timeout=10)
@@ -300,6 +326,7 @@ def _fetch_pypi(package: str) -> dict[str, Any]:
 def _fetch_github_releases(owner: str, repo: str) -> list[dict[str, Any]]:
     url = f"https://api.github.com/repos/{owner}/{repo}/releases"
     r = requests.get(url, headers=_gh_headers(), timeout=10)
+    _record_if_rate_limited(r)
     if r.status_code == 404:
         return []
     r.raise_for_status()
@@ -437,6 +464,7 @@ def _fetch_active_maintainers(owner: str, repo: str) -> int | None:
         )
     except requests.RequestException:
         return None
+    _record_if_rate_limited(r)
     if r.status_code == 202:
         return None  # GitHub is still computing stats for this repo
     if r.status_code == 404:
@@ -514,6 +542,7 @@ def _fetch_days_since_last_commit(owner: str, repo: str) -> int | None:
         )
     except requests.RequestException:
         return None
+    _record_if_rate_limited(r)
     if r.status_code == 404:
         _lastcommit_cache_write(owner_repo, {"days_since_last_commit": None})
         return None
@@ -648,6 +677,7 @@ def _fetch_github_license(owner: str, repo: str) -> str | None:
         )
     except requests.RequestException:
         return None
+    _record_if_rate_limited(r)
     if r.status_code == 404:
         _github_license_cache_write(owner_repo, {"spdx_id": None})
         return None

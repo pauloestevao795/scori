@@ -42,6 +42,7 @@ scori friction --path . --ci --threshold 50  # stricter gate
 scori friction --path . --summarise          # LLM plain-language summary per High/Critical update
 scori friction --path . --digest             # one combined LLM brief covering every pending update
 scori friction --path . --stub-diff          # diff .pyi stubs for API removal signals (slow)
+scori friction --path . --verbose            # full Scorecard/License/Install/Typo/Maintainers columns
 
 # Restrict to one ecosystem when needed
 scori friction --path . --lang python
@@ -317,18 +318,21 @@ scori friction --path .   # every supported ecosystem, one table
 
 ### Example output
 
+The default table (format `table`, the default format) is deliberately compact — seven columns, so it stays readable at a normal terminal width instead of wrapping:
+
 ```text
-                                  scori — friction scores
-┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬───────────┬────────────────┬─────────┐
-│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Scorecard │ License        │ Install │
-├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼───────────┼────────────────┼─────────┤
-│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │    9.1    │ BSD-3-Clause   │    —    │
-│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │    5.8    │ MIT            │    —    │
-│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │     —     │ Apache-2.0     │    —    │
-│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │    8.3    │ Apache-2.0     │    —    │
-│ gpl-lib      │ 1.0.0   │ 1.2.0   │ minor │  25   │ Low      │    —    │     —     │ ⚠ GPL-3.0-only │    —    │
-│ native-addon │ 2.0.0   │ 2.1.0   │ minor │  15   │ Low      │    —    │    7.2    │ MIT            │    ⚠    │
-└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴───────────┴────────────────┴─────────┘
+                           scori — friction scores
+┌──────────────┬─────────┬─────────┬───────┬───────┬──────────┬─────────┬──────────────────────┐
+│ Package      │ Current │ Latest  │ Jump  │ Score │ Label    │  Vuln   │ Risks                │
+├──────────────┼─────────┼─────────┼───────┼───────┼──────────┼─────────┼──────────────────────┤
+│ django       │ 3.2.0   │ 5.1.0   │ major │  78   │ Critical │ 3 → 0 ✓ │ —                     │
+│ lodash       │ 4.17.20 │ 4.17.21 │ patch │  12   │ Low      │ 1 → 0 ✓ │ —                     │
+│ nltk         │ 3.8.1   │ 3.9.4   │ minor │  35   │ Medium   │ 9 → 0 ✓ │ —                     │
+│ requests     │ 2.31.0  │ 2.32.3  │ patch │   8   │ Low      │    —    │ —                     │
+│ gpl-lib      │ 1.0.0   │ 1.2.0   │ minor │  25   │ Low      │    —    │ ⚠ license (GPL-3.0...)│
+│ native-addon │ 2.0.0   │ 2.1.0   │ minor │  15   │ Low      │    —    │ ⚠ install-script      │
+└──────────────┴─────────┴─────────┴───────┴───────┴──────────┴─────────┴──────────────────────┘
+Tip: pass --verbose for the full Scorecard/License/Install/Typo/Maintainers breakdown.
 ```
 
 The **Vuln** column shows known vulnerabilities in your current version and whether they are fixed in the latest release:
@@ -337,15 +341,21 @@ The **Vuln** column shows known vulnerabilities in your current version and whet
 - `3` — 3 vulns, still present in latest (updating won't help)
 - `—` — no known vulnerabilities in either version
 
-The **Scorecard** column shows the project's [OpenSSF Scorecard](https://securityscorecards.dev) health score (0–10, higher is better) — purely informational, not folded into the friction score itself. `—` means scori couldn't resolve a GitHub repository for this dependency, or Scorecard has never scanned it; see [How it works](#how-it-works) for which ecosystems this is currently wired up for.
+The **Risks** column consolidates the three signals that are "—" for the overwhelming majority of dependencies — license incompatibility, install-script risk, and typosquat risk — into one column instead of three mostly-empty ones: `⚠ license (GPL-3.0-only)`, `⚠ install-script`, `⚠ typo→requests`, any combination of those joined by commas, or `—` when none apply.
 
-The **License** column shows the dependency's license as reported by its own registry — also purely informational, never folded into the friction score. A `⚠` marker flags a dependency whose license looks incompatible with the scanning project's own license (by default: a copyleft dependency — GPL/AGPL — pulled into a permissive project); `—` means scori has no license data for this dependency. See [License compliance](#license-compliance) for the full policy and how to configure it.
+Pass `--verbose` to replace **Risks** with the full per-signal breakdown as separate columns instead — Scorecard, License, Install, Typo, Maintainers — useful when piping to a wide terminal, a log file, or a CI artifact:
 
-The **Install** column flags a dependency whose install mechanism can run arbitrary code at install time — the same mechanism behind real incidents like `node-ipc` (2022) and `event-stream` (2018). `⚠` means scori found a reason to flag it; `—` covers both "checked and clear" and "this ecosystem has no verifiable signal to check." See [Install-script risk](#install-script-risk) below.
+```text
+scori friction --path . --verbose
+```
 
-The **Typo** column flags a dependency whose name looks like a typosquat of a much more popular package (e.g. the real malicious npm package `crossenv` impersonating `cross-env`) — purely informational, never folded into the friction score. `⚠ looks like 'X'` names the popular package it resembles; `—` covers both "checked and clear" and "this ecosystem has no reference list to check against." Scoped to npm and Python/PyPI only. See [Typosquat detection](#typosquat-detection) below.
+- **Scorecard** — the project's [OpenSSF Scorecard](https://securityscorecards.dev) health score (0–10, higher is better) — purely informational, not folded into the friction score itself. `—` means scori couldn't resolve a GitHub repository for this dependency, or Scorecard has never scanned it; see [How it works](#how-it-works) for which ecosystems this is currently wired up for.
+- **License** — the dependency's license as reported by its own registry — also purely informational, never folded into the friction score. A `⚠` marker flags a dependency whose license looks incompatible with the scanning project's own license (by default: a copyleft dependency — GPL/AGPL — pulled into a permissive project); `—` means scori has no license data for this dependency. See [License compliance](#license-compliance) for the full policy and how to configure it.
+- **Install** — flags a dependency whose install mechanism can run arbitrary code at install time — the same mechanism behind real incidents like `node-ipc` (2022) and `event-stream` (2018). `⚠` means scori found a reason to flag it; `—` covers both "checked and clear" and "this ecosystem has no verifiable signal to check." See [Install-script risk](#install-script-risk) below.
+- **Typo** — flags a dependency whose name looks like a typosquat of a much more popular package (e.g. the real malicious npm package `crossenv` impersonating `cross-env`) — purely informational, never folded into the friction score. `⚠ looks like 'X'` names the popular package it resembles; `—` covers both "checked and clear" and "this ecosystem has no reference list to check against." Scoped to npm and Python/PyPI only. See [Typosquat detection](#typosquat-detection) below.
+- **Maintainers** — shows `active_maintainers`/`days_since_last_commit` compactly (e.g. `2 active · 14d ago`) — purely informational, never folded into the friction score, and scori doesn't compute a risk verdict from it. `—` means neither field resolved (not GitHub-hosted, or one of the ecosystems without owner/repo resolution for this signal). See [Maintainer activity](#maintainer-activity) below.
 
-The **Maintainers** column shows `active_maintainers`/`days_since_last_commit` compactly (e.g. `2 active · 14d ago`) — purely informational, never folded into the friction score, and scori doesn't compute a risk verdict from it. `—` means neither field resolved (not GitHub-hosted, or one of the ecosystems without owner/repo resolution for this signal). See [Maintainer activity](#maintainer-activity) below.
+`--verbose` only affects the `table` format — `--format json`/`cyclonedx`/`html`/`markdown` always carry every signal regardless.
 
 When CWE IDs are present in OSV data, scori maps them to OWASP Top 10 2021 categories (e.g. `CWE-79` → `A03 Injection`).
 
@@ -411,7 +421,7 @@ OSV's "GitHub Actions" ecosystem has advisory ranges with no registered version 
 
 Resolving a GitHub `owner/repo` for the Scorecard lookup only works for ecosystems that already extract or trivially know it as part of their own changelog/breaking-signal detection: **Python, npm, Go, Rust, Swift, and GitHub Actions**. Java, .NET, Ruby, PHP, Dart, Elixir, and Lua always report `scorecard_score: null` rather than guessing at a repository. Docker always reports `scorecard_score: null` too, for a different reason: Scorecard measures a source repository, not a container base-image reference, so the question doesn't apply rather than failing to resolve.
 
-Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run.
+Set `GITHUB_TOKEN` to raise the GitHub API rate limit from 60/h to 5000/h. Registry and GitHub data is cached in `~/.cache/scori/` for 1 hour. OSV results are cached in memory per run. Without a token, any run that actually hits the unauthenticated limit prints a one-line hint to stderr at the end (not per-dependency) naming how many calls were refused — any output piped from `--format json`/`cyclonedx` stays on stdout, unaffected.
 
 A coordinate/package that only exists in a private registry is not resolvable from the public sources above — see [Private registries](#private-registries) for how to point scori at an internal Maven or npm registry instead.
 

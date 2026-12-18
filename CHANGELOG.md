@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.20.0] - 2026-12-18
+
+### Changed
+
+- **`scori friction`'s default table is compact.** The default `table`
+  format now shows Package/Current/Latest/Jump/Score/Label/Vuln plus one
+  consolidated **Risks** column (license incompatibility, install-script
+  risk, typosquat risk — "—" for the overwhelming majority of
+  dependencies) instead of always rendering Scorecard/License/Install/
+  Typo/Maintainers as five separate columns. At a normal terminal width,
+  the old 12-column table wrapped every header into an unreadable
+  vertical letter-stack; the compact default fixes that. A new
+  `--verbose` flag restores the full per-signal breakdown as separate
+  columns. `--format json`/`cyclonedx`/`html`/`markdown` are unaffected —
+  they always carry every signal regardless of `--verbose`.
+- **GitHub rate-limit hint.** Without `GITHUB_TOKEN`, GitHub's 60/hour
+  unauthenticated limit previously degraded Scorecard/license/
+  maintainer/release signals to silent `Unknown`s with no explanation.
+  scori now counts calls refused specifically for being rate-limited
+  (as opposed to a real 404 or a permissions 403) and, if any occurred
+  and no token is set, prints one aggregated hint to stderr at the end
+  of the run naming how many — never mixed into `--format json`/
+  `cyclonedx` stdout output.
+
 ## [2.19.0] - 2026-12-18
 
 ### Added
