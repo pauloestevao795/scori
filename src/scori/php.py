@@ -42,6 +42,7 @@ from .friction import (
     _fetch_osv_raw,
     _gh_headers,
     _label,
+    _record_if_rate_limited,
     _version_jump,
     _vuln_cwe_ids,
     _vuln_ids,
@@ -328,6 +329,7 @@ def _fetch_fophp_advisories(package: str) -> list[dict[str, Any]]:
         r = requests.get(
             f"{_FOPHP_API_BASE}/contents/{package}", headers=_gh_headers(), timeout=10
         )
+        _record_if_rate_limited(r)
         if not r.ok:
             _fophp_cache_write(package, advisories)
             return advisories

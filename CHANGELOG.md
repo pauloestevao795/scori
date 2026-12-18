@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.20.2] - 2026-12-18
+
+### Fixed
+
+- **`scori history`'s table no longer overflows.** A full capability
+  dogfooding pass found that `history` had the exact same unbounded-
+  column problem `friction` had before v2.20.0 — one column per
+  snapshot, with no cap. The default view is now a compact
+  Package/Score/Trend table (`Score` shown as a `first → latest`
+  span); pass `--verbose` to get the original one-column-per-snapshot
+  breakdown. Same-day snapshots disambiguate their date labels with an
+  `HH:MM` suffix instead of colliding.
+- **Rate-limit hint coverage gap closed for GitHub Actions and PHP.**
+  The same dogfooding pass organically exhausted the real
+  unauthenticated GitHub quota and found that `ghactions.py`'s
+  commit-ref-to-date lookup and `php.py`'s FriendsOfPHP
+  advisories fetch each made their own direct `requests.get()` call to
+  `api.github.com`, bypassing the shared rate-limit instrumentation —
+  so a rate-limited run of either ecosystem silently returned
+  `Unknown`/empty results with no hint. Both now report through the
+  same `_record_if_rate_limited()` path as every other ecosystem.
+
 ## [2.20.1] - 2026-12-18
 
 ### Fixed

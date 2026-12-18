@@ -27,6 +27,8 @@ from scori.friction import (
     _record_if_rate_limited,
     rate_limit_hit_count,
 )
+from scori.ghactions import _ghactions_commit_date
+from scori.php import _fetch_fophp_advisories, _fophp_cache_path
 
 
 def setup_function() -> None:
@@ -206,3 +208,48 @@ def test_cmd_friction_end_to_end_prints_hint_from_real_compute_path(
     json.loads(captured.out)
     assert "GITHUB_TOKEN" in captured.err
     assert "1 call(s)" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# Coverage gap found during the v2.20.1 capability showcase: two GitHub call
+# sites outside friction.py's four shared fetch functions made their own
+# direct `requests.get` calls, uninstrumented — the hint stayed silent even
+# with the real unauthenticated quota genuinely exhausted. Both now call
+# `_record_if_rate_limited` too.
+# ---------------------------------------------------------------------------
+
+
+@rsps.activate
+def test_ghactions_commit_date_counts_rate_limit() -> None:
+    import scori.ghactions as gh_module
+
+    gh_module._ghactions_commit_date_cache.pop(
+        ("scori-test", "rl-ghactions", "abc123"), None
+    )
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/rl-ghactions/commits/abc123",
+        status=403,
+        headers={"X-RateLimit-Remaining": "0"},
+    )
+    date = _ghactions_commit_date("scori-test", "rl-ghactions", "abc123")
+    assert date == ""
+    assert rate_limit_hit_count() == 1
+
+
+@rsps.activate
+def test_fetch_fophp_advisories_counts_rate_limit() -> None:
+    cache_path = _fophp_cache_path("rl/fophp-demo")
+    cache_path.unlink(missing_ok=True)
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/FriendsOfPHP/security-advisories"
+        "/contents/rl/fophp-demo",
+        status=403,
+        headers={"X-RateLimit-Remaining": "0"},
+    )
+    try:
+        assert _fetch_fophp_advisories("rl/fophp-demo") == []
+        assert rate_limit_hit_count() == 1
+    finally:
+        cache_path.unlink(missing_ok=True)

@@ -1228,6 +1228,62 @@ _TREND_COLOR: dict[str, str] = {
 }
 
 
+def _history_date_labels(history: list[dict]) -> list[str]:  # type: ignore[type-arg]
+    """One label per snapshot, newest-disambiguating: plain "MM-DD" unless
+    two snapshots fall on the same day (common when re-running `scori
+    friction` repeatedly within a session), in which case every label
+    gains an "HH:MM" suffix so same-day snapshots stay distinguishable."""
+    labels = [
+        datetime.fromtimestamp(e["ts"], tz=UTC).strftime("%m-%d") for e in history
+    ]
+    if len(set(labels)) != len(labels):
+        return [
+            datetime.fromtimestamp(e["ts"], tz=UTC).strftime("%m-%d %H:%M")
+            for e in history
+        ]
+    return labels
+
+
+def _history_score_label(score: int) -> str:
+    if score <= 25:
+        return "Low"
+    if score <= 50:
+        return "Medium"
+    if score <= 75:
+        return "High"
+    return "Critical"
+
+
+_HISTORY_COLOR_MAP = {
+    "Low": "green",
+    "Medium": "yellow",
+    "High": "orange1",
+    "Critical": "red",
+    "Unknown": "dim",
+}
+
+
+def _fmt_history_score(score: int | None) -> str:
+    if score is None:
+        return "—"
+    color = _HISTORY_COLOR_MAP.get(_history_score_label(score), "white")
+    return f"[{color}]{score}[/]"
+
+
+def _fmt_history_span(first: int | None, latest: int | None) -> str:
+    """Compact "first -> latest" summary for the default table — the same
+    "Current -> Latest" visual convention `update`/`fix` already use,
+    collapsing an unbounded number of per-snapshot columns (the thing
+    that made --verbose necessary) down to one."""
+    if first is None and latest is None:
+        return "—"
+    first_text = _fmt_history_score(first) if first is not None else "?"
+    latest_text = _fmt_history_score(latest) if latest is not None else "?"
+    if first == latest:
+        return latest_text
+    return f"{first_text} → {latest_text}"
+
+
 def _cmd_history(args: argparse.Namespace) -> int:
     project_root = Path(args.path)
     history = load_history(project_root, limit=args.limit)
@@ -1236,6 +1292,7 @@ def _cmd_history(args: argparse.Namespace) -> int:
         return 0
 
     trends = compute_trends(history)
+    verbose = getattr(args, "verbose", False)
 
     # Collect all package names (preserve insertion order across entries)
     all_pkgs: list[str] = []
@@ -1246,50 +1303,48 @@ def _cmd_history(args: argparse.Namespace) -> int:
                 seen.add(pkg)
                 all_pkgs.append(pkg)
 
-    # Build date labels from timestamps
-    date_labels = [
-        datetime.fromtimestamp(e["ts"], tz=UTC).strftime("%m-%d") for e in history
-    ]
-
     table = Table(title="scori — score history")
     table.add_column("Package", style="bold", overflow="fold")
-    for label in date_labels:
-        table.add_column(label, justify="right")
+    if verbose:
+        for label in _history_date_labels(history):
+            table.add_column(label, justify="right")
+    else:
+        table.add_column("Score", overflow="fold")
     table.add_column("Trend", justify="center")
-
-    color_map = {
-        "Low": "green",
-        "Medium": "yellow",
-        "High": "orange1",
-        "Critical": "red",
-        "Unknown": "dim",
-    }
-
-    def _score_label(score: int) -> str:
-        if score <= 25:
-            return "Low"
-        if score <= 50:
-            return "Medium"
-        if score <= 75:
-            return "High"
-        return "Critical"
 
     for pkg in all_pkgs:
         row: list[str] = [pkg]
-        for entry in history:
-            score = entry.get("scores", {}).get(pkg)
-            if score is None:
-                row.append("—")
-            else:
-                lbl = _score_label(score)
-                color = color_map.get(lbl, "white")
-                row.append(f"[{color}]{score}[/]")
+        if verbose:
+            for entry in history:
+                row.append(_fmt_history_score(entry.get("scores", {}).get(pkg)))
+        else:
+            first_score = next(
+                (
+                    e.get("scores", {}).get(pkg)
+                    for e in history
+                    if e.get("scores", {}).get(pkg) is not None
+                ),
+                None,
+            )
+            latest_score = next(
+                (
+                    e.get("scores", {}).get(pkg)
+                    for e in reversed(history)
+                    if e.get("scores", {}).get(pkg) is not None
+                ),
+                None,
+            )
+            row.append(_fmt_history_span(first_score, latest_score))
         trend = trends.get(pkg, "—")
         trend_color = _TREND_COLOR.get(trend, "white")
         row.append(f"[{trend_color}]{trend}[/]")
         table.add_row(*row)
 
     console.print(table)
+    if not verbose:
+        console.print(
+            "[dim]Tip: pass --verbose for every snapshot as its own column.[/]"
+        )
     return 0
 
 
@@ -1993,6 +2048,14 @@ def main(argv: list[str] | None = None) -> int:
         default=10,
         metavar="N",
         help="Number of historical snapshots to show (default: 10)",
+    )
+    p_hist.add_argument(
+        "--verbose",
+        action="store_true",
+        help=(
+            "Show every snapshot as its own column instead of the"
+            " compact First -> Latest summary (default: compact)"
+        ),
     )
     p_hist.set_defaults(func=_cmd_history)
 

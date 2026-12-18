@@ -455,6 +455,8 @@ def test_fetch_fophp_advisories_parses_yaml(mock_get: Any, tmp_path: Path) -> No
         (),
         {
             "ok": True,
+            "status_code": 200,
+            "headers": {},
             "json": lambda self: [
                 {"name": "CVE-2024-FAKE.yaml", "type": "file"},
                 {"name": "notes.txt", "type": "file"},
@@ -493,7 +495,9 @@ def test_fetch_fophp_advisories_404_returns_empty(
     import scori.php as php_mod
 
     php_mod.CACHE_DIR = tmp_path
-    mock_get.return_value = type("R", (), {"ok": False})()
+    mock_get.return_value = type(
+        "R", (), {"ok": False, "status_code": 404, "headers": {}}
+    )()
 
     assert _fetch_fophp_advisories("vendor/unknown") == []
 

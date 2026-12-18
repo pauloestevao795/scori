@@ -71,6 +71,7 @@ from .friction import (
     _fetch_scorecard_score,
     _gh_headers,
     _label,
+    _record_if_rate_limited,
     _scan_breaking,
     _version_jump,
     _vuln_cwe_ids,
@@ -214,6 +215,7 @@ def _ghactions_commit_date(owner: str, repo: str, ref: str) -> str:
             headers=_gh_headers(),
             timeout=10,
         )
+        _record_if_rate_limited(r)
         if r.ok:
             data = r.json()
             date = str(((data.get("commit") or {}).get("committer") or {}).get(
