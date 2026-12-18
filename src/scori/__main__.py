@@ -14,6 +14,9 @@ Available commands:
     scori order --path . [--path REPO2 ...] [--paths-file FILE] [--stub-diff] [--lang X]
     scori fix --path . [--path REPO2 ...] [--paths-file FILE] [--apply]
                         [--max-friction LABEL] [--lang X]
+    scori file-issues --path . [--path REPO2 ...] [--paths-file FILE]
+                       [--apply] [--threshold N] [--tracker github|jira]
+                       [--lang X]
     scori graph PACKAGE --path . [--path REPO2 ...] [--paths-file FILE]
                                   [--format table|json|dot] [--lang X]
     scori check --path . [--path REPO2 ...] [--paths-file FILE]
@@ -39,6 +42,14 @@ behaves exactly as before this feature existed.
 pending update at once (one LLM call), unlike `--summarise`'s one call
 per High/Critical dependency — the two flags are independent and may be
 used together or separately.
+
+`scori file-issues` is the alternative to `scori fix` for teams that
+don't want scori editing the codebase at all: one GitHub issue per
+dependency scoring at or above `--threshold` (default 75), instead of a
+single PR. Note the filter direction is the opposite of `fix`'s
+`--max-friction` (which bounds what's safe to auto-edit, "at or below");
+this command flags what's risky enough to need a human, "at or above."
+`--tracker jira` is a documented not-yet-implemented option.
 """
 
 from __future__ import annotations
@@ -1540,6 +1551,100 @@ def _cmd_fix_one(args: argparse.Namespace, path: str) -> int:
     return 0
 
 
+def _cmd_file_issues(args: argparse.Namespace) -> int:
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_file_issues_one(args, paths[0])
+
+    any_fail = False
+    for path in paths:
+        console.print(f"\n[bold cyan]Repo: {path}[/]")
+        if _cmd_file_issues_one(args, path) != 0:
+            any_fail = True
+    return 1 if any_fail else 0
+
+
+def _cmd_file_issues_one(args: argparse.Namespace, path: str) -> int:
+    from .file_issues import file_issues
+
+    cfg = ScoriConfig.load(Path(path))
+    project_root = Path(path).resolve()
+
+    lang: str = getattr(args, "lang", "auto")
+    if lang == "auto":
+        from .scanner import scan_all
+
+        deps = scan_all(path)
+    elif lang in ECOSYSTEMS:
+        deps = load_ecosystem(lang).scan(path)
+    else:
+        deps = scan(path)
+    deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
+    results = _compute_all(deps, project_root, lang=lang)
+    apply_license_compliance(results, project_root)
+
+    threshold = args.threshold if args.threshold != 75 else cfg.threshold
+    dry_run = not args.apply
+
+    try:
+        outcome = file_issues(
+            project_root,
+            results,
+            threshold=threshold,
+            tracker=args.tracker,
+            dry_run=dry_run,
+        )
+    except ValueError as e:
+        console.print(f"[red]Error: {e}[/]")
+        return 1
+
+    candidates = outcome["candidates"]
+    if not candidates:
+        console.print(
+            f"[green]No dependencies at or above threshold {threshold}.[/]"
+        )
+        return 0
+
+    table = Table(
+        title="scori file-issues — above-threshold dependencies"
+        + (" [dry run]" if dry_run else "")
+    )
+    table.add_column("Package", overflow="fold")
+    table.add_column("Current → Latest")
+    table.add_column("Score")
+    color_map = {
+        "Low": "green",
+        "Medium": "yellow",
+        "High": "orange1",
+        "Critical": "red",
+        "Unknown": "dim",
+    }
+    for r in candidates:
+        color = color_map.get(str(r["label"]), "white")
+        table.add_row(
+            r["name"],
+            f"{r['current_version']} → [bold]{r['latest_version']}[/]",
+            f"[{color}]{r['score']} {r['label']}[/]",
+        )
+    console.print(table)
+
+    if dry_run:
+        console.print(
+            "\n[dim]Dry run — no issues filed. Use --apply to create them "
+            "(requires GITHUB_TOKEN).[/]"
+        )
+        return 0
+
+    for url in outcome["created"]:
+        console.print(f"[green]Issue created: {url}[/]")
+    if outcome["skipped_duplicate"]:
+        names = ", ".join(outcome["skipped_duplicate"])
+        console.print(
+            f"[yellow]Skipped (already has an open issue): {names}[/]"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scori")
     parser.add_argument("--version", action="version", version=f"scori {__version__}")
@@ -1778,6 +1883,54 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p_fix.set_defaults(func=_cmd_fix)
+
+    p_issues = sub.add_parser(
+        "file-issues",
+        help="File one tracker issue per above-threshold dependency",
+    )
+    p_issues.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_issues.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
+    p_issues.add_argument(
+        "--apply",
+        action="store_true",
+        help="File the issues (requires GITHUB_TOKEN). Default: dry run only.",
+    )
+    p_issues.add_argument(
+        "--threshold",
+        type=int,
+        default=75,
+        metavar="SCORE",
+        help="File an issue for every dependency at or above this score (default: 75)",
+    )
+    p_issues.add_argument(
+        "--tracker",
+        choices=["github", "jira"],
+        default="github",
+        help="Issue tracker to file against (jira: not yet implemented)",
+    )
+    p_issues.add_argument(
+        "--lang",
+        choices=_LANG_CHOICES,
+        default="auto",
+        help=(
+            "Dependency ecosystem — auto detects all supported ecosystems"
+            " (default: auto)"
+        ),
+    )
+    p_issues.set_defaults(func=_cmd_file_issues)
 
     p_ord = sub.add_parser(
         "order", help="Show a ranked update plan sorted by risk and CVE impact"

@@ -93,6 +93,12 @@ scori fix --path .
 scori fix --path . --apply
 scori fix --path . --apply --max-friction low
 
+# File one GitHub issue per above-threshold dependency instead of a PR
+# (requires GITHUB_TOKEN for --apply; repeated runs skip already-filed ones)
+scori file-issues --path .
+scori file-issues --path . --apply
+scori file-issues --path . --apply --threshold 50
+
 # Which direct dependencies route through PACKAGE, and by what path
 scori graph PACKAGE --path .
 scori graph PACKAGE --path . --format json
@@ -228,6 +234,18 @@ scori friction --path . --digest
 ```
 
 Covers every dependency that isn't already up to date (same definition `scori monitor` uses), a broader net than `--summarise`'s High/Critical-only filter. Each dependency contributes one compact line with only its firing signals (CVEs, breaking signals, months outdated, license incompatibility, install-script risk, typosquat risk, a thin maintainer count); input is capped to the top 25 dependencies by score, with the rest folded into a one-line footnote, rather than risking an unbounded prompt or making more LLM calls. "No pending updates" and "no LLM backend reachable" both print a clear message instead of a crash or a silent no-op.
+
+### File issues instead of a PR
+
+`scori file-issues` is the alternative to `scori fix` for teams that don't want scori editing the codebase at all — it files one GitHub issue per dependency scoring at or above `--threshold` (default 75), instead of a single PR bundling every included dependency into one table:
+
+```shell
+scori file-issues --path .                        # dry run — lists what would be filed
+scori file-issues --path . --apply                 # files the issues (requires GITHUB_TOKEN)
+scori file-issues --path . --apply --threshold 50
+```
+
+Note the filter direction is the *opposite* of `fix`'s `--max-friction` (a safety ceiling on what's safe to auto-edit, "at or below") — this command flags what's risky enough to need a human, "at or above," reusing `scori check`/`friction --ci`'s `--threshold` convention instead. Each issue body includes current/latest version, score and label, and every signal that fired (CVEs, breaking signals, months outdated, license incompatibility, install-script risk, typosquat risk, Scorecard, maintainer activity). Repeated runs don't pile up duplicates — a dependency that already has a matching open `scori: update <package> (...)` issue is skipped. `--tracker jira` is a documented, not-yet-implemented option: unlike `GITHUB_TOKEN`'s universal no-account convention, Jira needs org-specific configuration with no reasonable default to guess at, so it errors immediately with a clear message instead of a guessed implementation.
 
 ### Supported manifest formats
 

@@ -876,11 +876,38 @@ the detailed data, not a replacement for it — and "no pending updates"/
 "no LLM backend reachable" both print a clear one-line message rather
 than a crash or a silent no-op.
 
+**v2.18.0 — `scori file-issues`.** An alternative to `scori fix` (v0.7)
+for teams that don't want scori editing the codebase at all: `scori
+file-issues --path . [--threshold N] [--tracker github|jira] [--apply]`
+files one GitHub issue per dependency scoring at or above `--threshold`
+(default 75), instead of a single PR bundling every included dependency
+into one table — issues are meant to be independently triaged, assigned,
+and closed one at a time, unlike a PR. The filter direction is
+deliberately the *opposite* of `fix`'s `--max-friction` (a safety ceiling
+on what's safe to auto-edit, "at or below"): this command flags what's
+risky enough to need a human, "at or above," so it reuses `scori
+check`/`friction --ci`'s existing `--threshold` convention instead of
+`--max-friction`'s inverted one. Dry run by default, same safety-first
+precedent as `fix`/`update`; `--apply` requires `GITHUB_TOKEN` and resolves
+the target repo the same way `fix.py` already does (the local `origin`
+remote). Each issue body includes current/latest version, score and
+label, and every signal that actually fired (CVEs, breaking signals,
+months outdated, license incompatibility, install-script risk, typosquat
+risk, Scorecard, maintainer activity) — the same "only show what fired"
+principle the v2.17.0 digest line already established. Repeated runs
+don't pile up duplicates: before filing, it lists open issues matching
+`scori: update <package> (...)` and skips any dependency that already has
+one. **Jira is a documented, not-yet-implemented `--tracker jira`
+option** — unlike `GITHUB_TOKEN`'s universal no-account convention, Jira
+needs org-specific configuration (base URL, project key, auth) with no
+single reasonable default to guess at without a real instance to validate
+against, so `--tracker jira` errors immediately with a clear message
+rather than shipping a half-working guess.
+
 ## Other ideas (unprioritized)
 
-Three ideas approved for the next push after v2.17.0, queued here until
-each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.17.0 run just went through):
+Two ideas approved for the v2.8.0–v2.18.0 push remain queued, one of
+which is excluded from the normal pick-up-next lifecycle:
 
 - **Interactive TUI mode** — a terminal dashboard to browse friction
   results and trigger updates interactively, instead of only static
@@ -890,10 +917,9 @@ lifecycle the v2.8.0–v2.17.0 run just went through):
   here, this isn't a feature of the `scori` Python package itself — it's
   a separate editor-extension project (e.g. a VS Code extension or an
   LSP server) that would *consume* scori's existing JSON output. Scoping
-  that project is a separate conversation before implementation starts.
-- **Auto-file issues for high-friction updates** — an alternative to
-  `scori fix` (v0.7, which opens a PR): file one issue per
-  above-threshold dependency on GitHub Issues/Jira instead.
+  that project is a separate conversation before implementation starts,
+  so it stays out of the normal implement-next rotation until that
+  conversation happens.
 
 ## How to contribute
 

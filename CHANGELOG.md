@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.18.0] - 2026-12-18
+
+### Added
+
+- **`scori file-issues`.** An alternative to `scori fix` (v0.7) for teams
+  that don't want scori editing the codebase at all: files one GitHub
+  issue per dependency scoring at or above `--threshold` (default 75),
+  instead of a single PR. `--apply` requires `GITHUB_TOKEN` and resolves
+  the target repo the same way `scori fix` already does; dry run by
+  default. Each issue body includes current/latest version, score and
+  label, and every signal that fired (CVEs, breaking signals, months
+  outdated, license incompatibility, install-script risk, typosquat risk,
+  Scorecard, maintainer activity). Repeated runs skip any dependency that
+  already has a matching open `scori: update <package> (...)` issue,
+  instead of piling up duplicates. `--tracker jira` is a documented,
+  not-yet-implemented option — it errors with a clear message rather than
+  a guessed, org-specific configuration shape.
+
 ## [2.17.0] - 2026-12-18
 
 ### Added
