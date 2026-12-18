@@ -805,15 +805,33 @@ project combining both gets the union of checks. A malformed rule entry
 (missing `if`, an unrecognized condition key) is skipped with a warning
 on stderr at config-load time, not a hard crash.
 
+**v2.15.0 — multi-repo / monorepo aggregate scan.** Every command that
+takes a project path (`friction`, `monitor`, `order`, `fix`, `graph`,
+`check`) now accepts `--path` more than once, plus a `--paths-file FILE`
+(one path per line, `#`-comments and blank lines skipped) for scanning
+dozens of repos at once — both compose into one ordered, deduplicated
+list via a new `multirepo.resolve_paths()`. This is "do the same
+single-repo thing N times and combine for display," not a new algorithm:
+each repo's own `.scori.toml` and `--lang auto` detection resolve
+independently, exactly as if `scori` had been invoked once per repo.
+`FrictionResult` (the stable public API since v1.0.0) is deliberately
+**not** extended with a repo field — which repo produced a result is
+metadata about the *scan*, not a fact about the dependency — so multi-repo
+mode pairs each result with its source repo only at the CLI's display
+layer, e.g. a `{"repo": ..., ...}` envelope around each entry in
+`--format json`'s combined array, or a `Repo: <path>` heading before each
+repo's own table section. `scori check`'s exit code is `1` if *any* repo
+has a fail; `scori monitor --watch` polls every given repo on the same
+tick instead of hanging on the first one forever. A single `--path` (or
+none at all) is untouched — byte-for-byte the same output as before this
+feature, verified for every affected command.
+
 ## Other ideas (unprioritized)
 
-Six ideas approved for the next push after v2.14.0, queued here until
+Five ideas approved for the next push after v2.15.0, queued here until
 each is picked up and promoted to its own versioned entry above (the same
-lifecycle the v2.8.0–v2.14.0 run just went through):
+lifecycle the v2.8.0–v2.15.0 run just went through):
 
-- **Multi-repo / monorepo aggregate scan** — scan several repositories or
-  paths in one run and produce one combined report, instead of one
-  `scori` invocation per repo.
 - **Cache export/import for air-gapped environments** — `scori cache
   export`/`scori cache import` so a CI runner with no internet access can
   reuse a cache bundle fetched elsewhere.

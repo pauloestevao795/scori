@@ -103,6 +103,12 @@ scori check --path . --threshold 50
 
 # List all detected dependencies
 scori scan --path .
+
+# Multi-repo / monorepo aggregate scan — friction, monitor, order, fix,
+# graph, and check all accept --path more than once, plus --paths-file
+scori friction --path ./service-a --path ./service-b --format json
+scori check --path ./service-a --path ./service-b --threshold 50
+scori friction --paths-file repos.txt --format table
 ```
 
 ### Dependency graph / blast radius
@@ -152,6 +158,27 @@ only; the default when omitted). The legacy `--threshold` behavior
 always applies too, as its own implicit rule — explicit rules add to it
 rather than replacing it, so `scori check` is useful even with none
 configured.
+
+### Multi-repo / monorepo aggregate scan
+
+`scori friction`, `monitor`, `order`, `fix`, `graph`, and `check` all
+accept `--path` more than once, and a `--paths-file FILE` (one path per
+line, `#`-comments and blank lines skipped) for scanning dozens of repos
+in one run — both compose:
+
+```shell
+scori friction --path ./repo-a --path ./repo-b --format json
+scori check --paths-file repos.txt --threshold 60
+```
+
+Each repo's own `.scori.toml` and `--lang auto` detection resolve
+independently — this is "do the same single-repo scan N times and
+combine for display," not a new algorithm. `--format json`'s combined
+array wraps each entry with a `"repo"` key; table/markdown output prints
+a `Repo: <path>` heading per repo. `scori check`'s exit code is `1` if
+*any* repo has a fail; `scori monitor --watch` polls every given repo on
+the same tick instead of hanging on the first one forever. A single
+`--path` (or none at all) behaves exactly as it always has.
 
 ### Supported manifest formats
 

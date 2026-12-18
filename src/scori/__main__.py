@@ -2,17 +2,28 @@
 
 Available commands:
     scori scan --path .
-    scori friction --path . [--format json|table|html|markdown|cyclonedx]
+    scori friction --path . [--path REPO2 ...] [--paths-file FILE]
+                             [--format json|table|html|markdown|cyclonedx]
                              [--include-prereleases]
-    scori monitor --path . [--watch [--interval N]]
+    scori monitor --path . [--path REPO2 ...] [--paths-file FILE]
+                            [--watch [--interval N]]
     scori update --path . [--dry-run | --apply [--max-friction LABEL]
                            | --rollback] [--lang X]
     scori report --path . [--format html|json] [--output FILE] [--ci [--threshold N]]
     scori history --path . [--limit N]
-    scori order --path . [--stub-diff] [--lang X]
-    scori fix --path . [--apply] [--max-friction LABEL] [--lang X]
-    scori graph PACKAGE --path . [--format table|json|dot] [--lang X]
-    scori check --path . [--threshold N] [--lang X]
+    scori order --path . [--path REPO2 ...] [--paths-file FILE] [--stub-diff] [--lang X]
+    scori fix --path . [--path REPO2 ...] [--paths-file FILE] [--apply]
+                        [--max-friction LABEL] [--lang X]
+    scori graph PACKAGE --path . [--path REPO2 ...] [--paths-file FILE]
+                                  [--format table|json|dot] [--lang X]
+    scori check --path . [--path REPO2 ...] [--paths-file FILE]
+                          [--threshold N] [--lang X]
+
+`--path` is repeatable and `--paths-file` (one path per line, '#'-comments
+and blank lines skipped) lists many more at once — both compose, for
+scanning several repositories/a monorepo's many projects in one run
+instead of one invocation per repo. A single `--path` (or none at all)
+behaves exactly as before this feature existed.
 """
 
 from __future__ import annotations
@@ -40,6 +51,7 @@ from .history import compute_trends, load_history, save_snapshot
 from .license_policy import apply_license_compliance
 from .lockfile import detect_update_conflicts, load_transitive_counts
 from .manifest_edit import is_writable, line_updater_for
+from .multirepo import resolve_paths
 from .scanner import scan
 from .summarise import summarise
 
@@ -345,19 +357,26 @@ def _summarise_result(r: FrictionResult) -> str:
 
 
 def _cmd_friction(args: argparse.Namespace) -> int:
-    cfg = ScoriConfig.load(Path(args.path))
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_friction_one(args, paths[0])
+    return _cmd_friction_multi(args, paths)
+
+
+def _cmd_friction_one(args: argparse.Namespace, path: str) -> int:
+    cfg = ScoriConfig.load(Path(path))
     threshold = args.threshold if args.threshold != 75 else cfg.threshold
     lang: str = getattr(args, "lang", "python")
 
     if lang == "auto":
         from .scanner import scan_all
-        raw_deps = scan_all(args.path)
+        raw_deps = scan_all(path)
     elif lang in ECOSYSTEMS:
-        raw_deps = load_ecosystem(lang).scan(args.path)
+        raw_deps = load_ecosystem(lang).scan(path)
     else:
-        raw_deps = scan(args.path)
+        raw_deps = scan(path)
     deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
-    project_root = Path(args.path)
+    project_root = Path(path)
     results = _compute_all(
         deps,
         project_root,
@@ -376,7 +395,7 @@ def _cmd_friction(args: argparse.Namespace) -> int:
 
         print(jsonlib.dumps(to_cyclonedx(results), indent=2))
     elif args.format == "html":
-        out = Path(args.path) / "scori-report.html"
+        out = Path(path) / "scori-report.html"
         out.write_text(_format_html(results), encoding="utf-8")
         console.print(f"[green]HTML report written to {out}[/]")
     elif args.format == "markdown":
@@ -402,6 +421,100 @@ def _cmd_friction(args: argparse.Namespace) -> int:
             )
             return 1
         console.print(f"[green]CI: all dependencies within threshold {threshold}[/]")
+    return 0
+
+
+def _cmd_friction_multi(args: argparse.Namespace, paths: list[str]) -> int:
+    """Multi-repo aggregate: run the same single-repo scan/compute pipeline
+    once per path (each repo's own .scori.toml/--lang auto resolve
+    independently), then combine for display. FrictionResult itself is
+    never extended with a repo field (see multirepo.py's docstring) — each
+    result is paired with its source repo only at this display layer."""
+    lang: str = getattr(args, "lang", "python")
+    repo_results: list[tuple[str, list[FrictionResult]]] = []
+    repo_thresholds: dict[str, int] = {}
+
+    for path in paths:
+        cfg = ScoriConfig.load(Path(path))
+        repo_thresholds[path] = (
+            args.threshold if args.threshold != 75 else cfg.threshold
+        )
+
+        if lang == "auto":
+            from .scanner import scan_all
+            raw_deps = scan_all(path)
+        elif lang in ECOSYSTEMS:
+            raw_deps = load_ecosystem(lang).scan(path)
+        else:
+            raw_deps = scan(path)
+        deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
+        project_root = Path(path)
+        results = _compute_all(
+            deps,
+            project_root,
+            stub_diff=args.stub_diff,
+            lang=lang,
+            include_prereleases=getattr(args, "include_prereleases", False),
+        )
+        apply_license_compliance(results, project_root)
+        save_snapshot(project_root, results)
+        repo_results.append((path, results))
+
+    if args.format == "json":
+        combined = [
+            {"repo": repo, **r} for repo, results in repo_results for r in results
+        ]
+        print(jsonlib.dumps(combined, indent=2))
+    elif args.format == "cyclonedx":
+        from .sbom import to_cyclonedx
+
+        combined_bom = {repo: to_cyclonedx(results) for repo, results in repo_results}
+        print(jsonlib.dumps(combined_bom, indent=2))
+    elif args.format == "html":
+        for repo, results in repo_results:
+            out = Path(repo) / "scori-report.html"
+            out.write_text(_format_html(results), encoding="utf-8")
+            console.print(f"[green]HTML report written to {out}[/]")
+    elif args.format == "markdown":
+        sections = [
+            f"## Repo: {repo}\n\n"
+            + _format_markdown(results, threshold=repo_thresholds[repo])
+            for repo, results in repo_results
+        ]
+        print("\n\n".join(sections))
+    else:
+        for repo, results in repo_results:
+            console.print(f"\n[bold cyan]Repo: {repo}[/]")
+            _format_table(results)
+            if args.summarise:
+                flagged = [r for r in results if r["label"] in ("High", "Critical")]
+                if flagged:
+                    console.print()
+                    console.print("[bold]LLM update summaries:[/]")
+                    for r in flagged:
+                        summary = _summarise_result(r)
+                        if summary:
+                            console.print(f"  [bold]{r['name']}[/]: [dim]{summary}[/]")
+
+    if args.ci:
+        any_over = False
+        for repo, results in repo_results:
+            threshold = repo_thresholds[repo]
+            over = [r for r in results if r["score"] > threshold]
+            if over:
+                any_over = True
+                names = ", ".join(r["name"] for r in over)
+                console.print(
+                    f"[red]CI: {repo}: {len(over)} "
+                    f"dependenc{'y' if len(over) == 1 else 'ies'} "
+                    f"exceeded threshold {threshold}: {names}[/]"
+                )
+            else:
+                console.print(
+                    f"[green]CI: {repo}: all dependencies within "
+                    f"threshold {threshold}[/]"
+                )
+        return 1 if any_over else 0
     return 0
 
 
@@ -445,37 +558,51 @@ def _format_monitor_table(results: list[FrictionResult]) -> None:
 
 
 def _cmd_monitor(args: argparse.Namespace) -> int:
-    cfg = ScoriConfig.load(Path(args.path))
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
     lang: str = getattr(args, "lang", "python")
+    single = len(paths) == 1
+    # Loaded once, outside the --watch loop, for every path — same timing
+    # as the single-repo code this replaces (a .scori.toml edit mid-watch
+    # was never picked up without restarting, for one repo or many).
+    repo_cfgs = [(path, ScoriConfig.load(Path(path))) for path in paths]
+
     first = True
     while True:
         if not first:
             console.clear()
         first = False
 
-        if lang == "auto":
-            from .scanner import scan_all
-            raw_deps = scan_all(args.path)
-        elif lang in ECOSYSTEMS:
-            raw_deps = load_ecosystem(lang).scan(args.path)
-        else:
-            raw_deps = scan(args.path)
-        deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
-        project_root = Path(args.path)
-        all_results = _compute_all(deps, project_root, lang=lang)
+        any_updates = False
+        for path, cfg in repo_cfgs:
+            if lang == "auto":
+                from .scanner import scan_all
+                raw_deps = scan_all(path)
+            elif lang in ECOSYSTEMS:
+                raw_deps = load_ecosystem(lang).scan(path)
+            else:
+                raw_deps = scan(path)
+            deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
+            project_root = Path(path)
+            all_results = _compute_all(deps, project_root, lang=lang)
 
-        updates = [
-            r
-            for r in all_results
-            if r["current_version"] != r["latest_version"]
-            and r["current_version"] != "0.0.0"
-        ]
-        updates.sort(key=lambda r: r["score"], reverse=True)
+            updates = [
+                r
+                for r in all_results
+                if r["current_version"] != r["latest_version"]
+                and r["current_version"] != "0.0.0"
+            ]
+            updates.sort(key=lambda r: r["score"], reverse=True)
 
-        if updates:
-            _format_monitor_table(updates)
-        else:
-            console.print("[green]All dependencies are up to date.[/]")
+            if updates:
+                any_updates = True
+                if not single:
+                    console.print(f"\n[bold cyan]Repo: {path}[/]")
+                _format_monitor_table(updates)
+            elif single:
+                console.print("[green]All dependencies are up to date.[/]")
+
+        if not single and not any_updates:
+            console.print("[green]All repos are up to date.[/]")
 
         if not args.watch:
             break
@@ -922,18 +1049,28 @@ def _cmd_history(args: argparse.Namespace) -> int:
 
 
 def _cmd_order(args: argparse.Namespace) -> int:
-    cfg = ScoriConfig.load(Path(args.path))
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_order_one(args, paths[0])
+    for path in paths:
+        console.print(f"\n[bold cyan]Repo: {path}[/]")
+        _cmd_order_one(args, path)
+    return 0
+
+
+def _cmd_order_one(args: argparse.Namespace, path: str) -> int:
+    cfg = ScoriConfig.load(Path(path))
     lang: str = getattr(args, "lang", "python")
     if lang == "auto":
         from .scanner import scan_all
 
-        deps = scan_all(args.path)
+        deps = scan_all(path)
     elif lang in ECOSYSTEMS:
-        deps = load_ecosystem(lang).scan(args.path)
+        deps = load_ecosystem(lang).scan(path)
     else:
-        deps = scan(args.path)
+        deps = scan(path)
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
-    project_root = Path(args.path)
+    project_root = Path(path)
     results = _compute_all(
         deps, project_root, stub_diff=getattr(args, "stub_diff", False), lang=lang
     )
@@ -1021,22 +1158,35 @@ def _cmd_order(args: argparse.Namespace) -> int:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_check_one(args, paths[0])
+
+    any_fail = False
+    for path in paths:
+        console.print(f"\n[bold cyan]Repo: {path}[/]")
+        if _cmd_check_one(args, path) != 0:
+            any_fail = True
+    return 1 if any_fail else 0
+
+
+def _cmd_check_one(args: argparse.Namespace, path: str) -> int:
     from .policy import CheckRule, evaluate_rules
 
-    cfg = ScoriConfig.load(Path(args.path))
+    cfg = ScoriConfig.load(Path(path))
     threshold = args.threshold if args.threshold != 75 else cfg.threshold
     lang: str = getattr(args, "lang", "auto")
 
     if lang == "auto":
         from .scanner import scan_all
 
-        raw_deps = scan_all(args.path)
+        raw_deps = scan_all(path)
     elif lang in ECOSYSTEMS:
-        raw_deps = load_ecosystem(lang).scan(args.path)
+        raw_deps = load_ecosystem(lang).scan(path)
     else:
-        raw_deps = scan(args.path)
+        raw_deps = scan(path)
     deps = [d for d in raw_deps if d["name"].lower() not in cfg.ignore]
-    project_root = Path(args.path)
+    project_root = Path(path)
     results = _compute_all(deps, project_root, lang=lang)
     apply_license_compliance(results, project_root)
 
@@ -1072,9 +1222,22 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_graph(args: argparse.Namespace) -> int:
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_graph_one(args, paths[0])
+
+    any_fail = False
+    for path in paths:
+        console.print(f"\n[bold cyan]Repo: {path}[/]")
+        if _cmd_graph_one(args, path) != 0:
+            any_fail = True
+    return 1 if any_fail else 0
+
+
+def _cmd_graph_one(args: argparse.Namespace, path: str) -> int:
     from .depgraph import blast_radius, to_dot, to_json
 
-    project_root = Path(args.path)
+    project_root = Path(path)
     lang: str = args.lang
     try:
         result = blast_radius(args.package, lang, project_root)
@@ -1119,20 +1282,33 @@ def _cmd_graph(args: argparse.Namespace) -> int:
 
 
 def _cmd_fix(args: argparse.Namespace) -> int:
+    paths = resolve_paths(args.path, getattr(args, "paths_file", None))
+    if len(paths) == 1:
+        return _cmd_fix_one(args, paths[0])
+
+    any_fail = False
+    for path in paths:
+        console.print(f"\n[bold cyan]Repo: {path}[/]")
+        if _cmd_fix_one(args, path) != 0:
+            any_fail = True
+    return 1 if any_fail else 0
+
+
+def _cmd_fix_one(args: argparse.Namespace, path: str) -> int:
     from .fix import create_pr, current_branch
 
-    cfg = ScoriConfig.load(Path(args.path))
-    project_root = Path(args.path).resolve()
+    cfg = ScoriConfig.load(Path(path))
+    project_root = Path(path).resolve()
 
     lang: str = getattr(args, "lang", "python")
     if lang == "auto":
         from .scanner import scan_all
 
-        deps = scan_all(args.path)
+        deps = scan_all(path)
     elif lang in ECOSYSTEMS:
-        deps = load_ecosystem(lang).scan(args.path)
+        deps = load_ecosystem(lang).scan(path)
     else:
-        deps = scan(args.path)
+        deps = scan(path)
     deps = [d for d in deps if d["name"].lower() not in cfg.ignore]
     results = _compute_all(deps, project_root, lang=lang)
 
@@ -1241,7 +1417,21 @@ def main(argv: list[str] | None = None) -> int:
     p_scan.set_defaults(func=_cmd_scan)
 
     p_fric = sub.add_parser("friction", help="Compute friction score per dependency")
-    p_fric.add_argument("--path", default=".", help="Path to the target project")
+    p_fric.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_fric.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_fric.add_argument(
         "--format",
         choices=["json", "table", "html", "markdown", "cyclonedx"],
@@ -1293,7 +1483,21 @@ def main(argv: list[str] | None = None) -> int:
     p_mon = sub.add_parser(
         "monitor", help="Show dependencies with available updates, sorted by friction"
     )
-    p_mon.add_argument("--path", default=".", help="Path to the target project")
+    p_mon.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_mon.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_mon.add_argument(
         "--watch",
         action="store_true",
@@ -1397,7 +1601,21 @@ def main(argv: list[str] | None = None) -> int:
     p_fix = sub.add_parser(
         "fix", help="Open a GitHub PR with recommended dependency updates"
     )
-    p_fix.add_argument("--path", default=".", help="Path to the target project")
+    p_fix.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_fix.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_fix.add_argument(
         "--apply",
         action="store_true",
@@ -1423,7 +1641,21 @@ def main(argv: list[str] | None = None) -> int:
     p_ord = sub.add_parser(
         "order", help="Show a ranked update plan sorted by risk and CVE impact"
     )
-    p_ord.add_argument("--path", default=".", help="Path to the target project")
+    p_ord.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_ord.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_ord.add_argument(
         "--stub-diff",
         action="store_true",
@@ -1448,7 +1680,21 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p_graph.add_argument("package", help="Target package name")
-    p_graph.add_argument("--path", default=".", help="Path to the target project")
+    p_graph.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_graph.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_graph.add_argument(
         "--format",
         choices=["table", "json", "dot"],
@@ -1470,7 +1716,21 @@ def main(argv: list[str] | None = None) -> int:
         "check",
         help="Evaluate .scori.toml [[check.rule]] policies against every dependency",
     )
-    p_check.add_argument("--path", default=".", help="Path to the target project")
+    p_check.add_argument(
+        "--path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Path to the target project (repeatable for multi-repo scans)",
+    )
+    p_check.add_argument(
+        "--paths-file",
+        metavar="FILE",
+        help=(
+            "File listing one project path per line, for scanning many repos"
+            " at once ('#' comments and blank lines skipped)"
+        ),
+    )
     p_check.add_argument(
         "--threshold",
         type=int,

@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.15.0] - 2026-12-18
+
+### Added
+
+- **Multi-repo / monorepo aggregate scan.** `scori friction`, `monitor`,
+  `order`, `fix`, `graph`, and `check` now accept `--path` more than once
+  (`--path repo-a --path repo-b ...`) and a `--paths-file FILE` (one path
+  per line, `#`-comments and blank lines skipped) for scanning dozens of
+  repos in one run instead of one invocation per repo — both compose, via
+  a new `scori.multirepo.resolve_paths()`. Each repo's own `.scori.toml`
+  and `--lang auto` detection resolve independently; `scori check`'s exit
+  code is `1` if any repo has a fail; `scori monitor --watch` polls every
+  given repo on the same tick. `--format json`'s combined output wraps
+  each `FrictionResult` with a `"repo"` key; table/markdown output prints
+  a `Repo: <path>` heading per repo. `FrictionResult` itself is not
+  extended with a repo field — it stays exactly the stable public API it
+  has been since v1.0.0; the repo label lives only at the CLI's display
+  layer. A single `--path` (or none at all) produces byte-for-byte the
+  same output as before this feature.
+
 ## [2.14.0] - 2026-12-17
 
 ### Added
