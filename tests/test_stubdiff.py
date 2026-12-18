@@ -50,6 +50,23 @@ def test_public_names_empty_wheel(tmp_path: Path) -> None:
     assert _public_names(wheel) == set()
 
 
+def test_public_names_skips_oversized_member(tmp_path: Path) -> None:
+    """A member whose declared uncompressed size exceeds the cap must never
+    be decompressed into memory, regardless of how small it packs down to."""
+    padding = "#" * (25 * 1024 * 1024)
+    oversized = f"{padding}\ndef should_not_be_seen() -> None: ...\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("pkg/huge.pyi", oversized)
+        zf.writestr("pkg/normal.pyi", "def should_be_seen() -> None: ...\n")
+    wheel = tmp_path / "pkg.whl"
+    wheel.write_bytes(buf.getvalue())
+
+    names = _public_names(wheel)
+    assert "should_be_seen" in names
+    assert "should_not_be_seen" not in names
+
+
 def test_stub_signals_same_version() -> None:
     assert stub_signals("requests", "2.31.0", "2.31.0") == []
 

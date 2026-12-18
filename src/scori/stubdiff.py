@@ -67,6 +67,9 @@ def _download(url: str, dest: Path) -> bool:
         return False
 
 
+_MAX_STUB_MEMBER_BYTES = 20 * 1024 * 1024  # 20 MB uncompressed, per .pyi/.py member
+
+
 def _public_names(wheel_path: Path) -> set[str]:
     """Extract public symbol names from .pyi stubs inside a wheel zip."""
     names: set[str] = set()
@@ -81,6 +84,14 @@ def _public_names(wheel_path: Path) -> set[str]:
                 ]
             for entry in candidates:
                 try:
+                    # Declared uncompressed size comes from the central
+                    # directory, so this check is free of the decompression
+                    # bomb it's guarding against: a wheel could in principle
+                    # claim a tiny compressed .pyi member actually expands to
+                    # gigabytes, and zf.read() would decompress it fully into
+                    # memory before we ever get to inspect it.
+                    if zf.getinfo(entry).file_size > _MAX_STUB_MEMBER_BYTES:
+                        continue
                     text = zf.read(entry).decode("utf-8", errors="replace")
                     for m in _PUBLIC_DEF_RE.finditer(text):
                         sym = m.group(1)

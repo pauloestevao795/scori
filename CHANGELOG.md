@@ -4,6 +4,38 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.20.3] - 2026-12-18
+
+### Security
+
+- **`--stub-diff` no longer risks a decompression-bomb DoS.** A full
+  codebase security audit (manual review of every `requests.get`,
+  `tarfile`/`zipfile` extraction, cache-path construction, subprocess
+  call, XML/YAML parser, and HTML-escaping path) found one real gap:
+  `stubdiff.py`'s wheel inspector read each `.pyi`/`.py` member's
+  content straight into memory with no size check, so a wheel on PyPI
+  (or any mirror) with a tiny compressed member that declares a huge
+  uncompressed size could exhaust memory during `scori friction
+  --stub-diff`. Members over 20 MB uncompressed (checked via the zip's
+  own central-directory size field, before decompressing) are now
+  skipped instead of read.
+- Everything else audited came back clean: GitHub-API cache paths are
+  sanitized against path traversal everywhere (confirmed for all 14
+  ecosystems); `cache import`'s tar extraction already rejected
+  traversal/absolute members (no change needed); XML parsing
+  (`dotnet.py`, `java.py`, `license_policy.py`) already goes through
+  `defusedxml` exclusively; PHP advisory YAML already uses
+  `yaml.safe_load`; every `subprocess.run` call uses an argument list,
+  never a shell string; `GITHUB_TOKEN` is never logged; and both HTML
+  report renderers (`_format_html`, `_build_rich_html`) already
+  `html.escape()` every value that can come from an untrusted manifest
+  file before embedding it.
+- Bumped the local dev lockfile's `urllib3` off a version with three
+  known CVEs (chunked-transfer and Deflate decoding issues, proxy TLS
+  config bleed) — transitive via `requests`, not pinned by scori
+  itself, so this only affects this repo's own dev environment, not
+  what `pip install scori` resolves for users.
+
 ## [2.20.2] - 2026-12-18
 
 ### Fixed
