@@ -7,12 +7,16 @@ actually happened so the CLI can say so once per run instead of staying
 silent."""
 
 import contextlib
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import responses as rsps
 
 from scori import friction
+from scori.__main__ import main
 from scori.friction import (
+    _cache_path,
     _fetch_active_maintainers,
     _fetch_days_since_last_commit,
     _fetch_github_license,
@@ -136,3 +140,69 @@ def test_fetch_github_license_counts_rate_limit() -> None:
         assert rate_limit_hit_count() == 1
     finally:
         cache_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# End-to-end: a real `scori friction` run (network mocked, nothing else)
+# actually prints the hint — not just the module counter poked directly.
+# ---------------------------------------------------------------------------
+
+
+@rsps.activate
+def test_cmd_friction_end_to_end_prints_hint_from_real_compute_path(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """Drives the hint through the exact path a live run takes:
+    `main()` -> `_cmd_friction_one` -> `compute()` -> `_gather()` ->
+    `_fetch_github_releases()`, with only the network mocked (no
+    internal function patched) — closes the evidence gap from the
+    v2.20.0 UX report, where only the counter and the main() wiring had
+    been exercised directly, not a real compute() call hitting a
+    rate-limited response."""
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    package = "rl-e2e-demo-pkg"
+    cache_path = _cache_path(package)
+    cache_path.unlink(missing_ok=True)
+
+    rsps.add(
+        rsps.GET,
+        f"https://pypi.org/pypi/{package}/json",
+        json={
+            "info": {
+                "version": "1.0.0",
+                "project_urls": {
+                    "Source": "https://github.com/scori-test/rl-e2e-repo"
+                },
+            }
+        },
+        status=200,
+    )
+    rsps.add(
+        rsps.GET,
+        "https://api.github.com/repos/scori-test/rl-e2e-repo/releases",
+        status=403,
+        headers={"X-RateLimit-Remaining": "0"},
+    )
+
+    (tmp_path / "requirements.txt").write_text(f"{package}==1.0.0\n")
+    try:
+        rc = main(
+            [
+                "friction",
+                "--path",
+                str(tmp_path),
+                "--lang",
+                "python",
+                "--format",
+                "json",
+            ]
+        )
+    finally:
+        cache_path.unlink(missing_ok=True)
+
+    assert rc == 0
+    captured = capsys.readouterr()
+    # The hint must land on stderr only — stdout stays valid JSON.
+    json.loads(captured.out)
+    assert "GITHUB_TOKEN" in captured.err
+    assert "1 call(s)" in captured.err

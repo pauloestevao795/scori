@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.20.1] - 2026-12-18
+
+### Fixed
+
+- **`Risks` column no longer truncates.** A second dogfooding pass on
+  v2.20.0 found that a fired Risks flag (license/install-script/
+  typosquat) could still lose its most useful word to an ellipsis at a
+  narrow terminal width — e.g. `⚠ license (GPL-3.0-o…`. The column now
+  wraps (`overflow="fold"`, the same behavior `Package` already used for
+  long names) instead of cropping, so the full warning always survives,
+  just taking a couple of extra lines on the rows that actually fire.
+- **Rate-limit hint proven end-to-end.** Added a test that mocks only
+  the network layer and drives a real `scori friction` run through
+  `main()` → `compute()` → a 403-rate-limited GitHub response, asserting
+  on the CLI's actual stderr — closing the gap where the hint had only
+  been exercised by poking internals directly.
+
 ## [2.20.0] - 2026-12-18
 
 ### Changed

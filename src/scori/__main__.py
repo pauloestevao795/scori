@@ -305,7 +305,7 @@ def _format_table(results: list[FrictionResult], verbose: bool = False) -> None:
         table.add_column("Typo")
         table.add_column("Maintainers")
     else:
-        table.add_column("Risks")
+        table.add_column("Risks", overflow="fold")
     color_map = {
         "Low": "green",
         "Medium": "yellow",

@@ -93,6 +93,40 @@ def test_fmt_risks_combines_multiple_flags() -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_risks_column_wraps_instead_of_truncating_at_narrow_width(
+    capsys, monkeypatch
+) -> None:
+    """Regression for the gap found in the v2.20.0 UX report: at a narrow
+    terminal, a fired Risks flag must keep its full text (wrapped across
+    lines) rather than losing the actionable detail — which license,
+    which package it resembles — to an ellipsis."""
+    monkeypatch.setenv("COLUMNS", "80")
+    _format_table(
+        [
+            _result(
+                name="gpl-lib",
+                license="GPL-3.0-only",
+                license_incompatible=True,
+            ),
+            _result(
+                name="reqeusts",
+                typosquat_risk=True,
+                typosquat_similar_to="requests",
+            ),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert "…" not in out
+    # Wrapped continuation lines carry only the overflowing column's text,
+    # padded with spaces/box-drawing characters for every other column —
+    # stripping everything but word characters/punctuation collapses those
+    # continuation lines back next to each other regardless of exact wrap
+    # width, so the full flagged text survives intact.
+    collapsed = "".join(ch for ch in out if ch.isalnum() or ch in "-().→")
+    assert "GPL-3.0-only" in collapsed
+    assert "typo→requests" in collapsed
+
+
 def test_format_table_default_is_compact(capsys, monkeypatch) -> None:
     monkeypatch.setenv("COLUMNS", "200")
     _format_table([_result()])
