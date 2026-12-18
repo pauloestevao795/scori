@@ -88,6 +88,7 @@ class ScoriConfig:
     license_project: str | None = None
     license_deny: frozenset[str] = frozenset()
     rules: list[CheckRule] = field(default_factory=list)
+    docker_image: str | None = None
 
     @classmethod
     def load(cls, project_root: Path) -> ScoriConfig:
@@ -152,6 +153,16 @@ class ScoriConfig:
 
         rules = _parse_check_rules(raw)
 
+        resolution_section = raw.get("resolution", {})
+        if not isinstance(resolution_section, dict):
+            resolution_section = {}
+        docker_image_raw = resolution_section.get("docker_image")
+        docker_image = (
+            str(docker_image_raw).strip()
+            if isinstance(docker_image_raw, str) and docker_image_raw.strip()
+            else None
+        )
+
         return cls(
             threshold=threshold,
             profile=profile,
@@ -159,4 +170,5 @@ class ScoriConfig:
             license_project=license_project,
             license_deny=license_deny,
             rules=rules,
+            docker_image=docker_image,
         )

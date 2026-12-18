@@ -191,6 +191,53 @@ def test_compute_all_explicit_java_forwards_include_prereleases(
     assert mock_java.call_args.kwargs["include_prereleases"] is True
 
 
+@patch("scori.__main__.compute")
+def test_compute_all_python_forwards_docker_image_from_config(
+    mock_py_compute: Any, tmp_path: Path
+) -> None:
+    """.scori.toml's [resolution] docker_image must reach the Python
+    compute() path — off by default (None) with no config file."""
+    from scori.__main__ import _compute_all
+
+    mock_py_compute.return_value = {"name": "uvicorn", "score": 5}
+    (tmp_path / ".scori.toml").write_text(
+        '[resolution]\ndocker_image = "myapp:latest"\n'
+    )
+
+    deps = [_dep("uvicorn", "requirements.txt")]
+    _compute_all(deps, tmp_path, lang="python")
+
+    assert mock_py_compute.call_args.kwargs["docker_image"] == "myapp:latest"
+
+
+@patch("scori.__main__.compute")
+def test_compute_all_auto_forwards_docker_image_from_config(
+    mock_py_compute: Any, tmp_path: Path
+) -> None:
+    from scori.__main__ import _compute_all
+
+    mock_py_compute.return_value = {"name": "uvicorn", "score": 5}
+    (tmp_path / ".scori.toml").write_text(
+        '[resolution]\ndocker_image = "myapp:latest"\n'
+    )
+
+    deps = [_dep("uvicorn", "requirements.txt")]
+    _compute_all(deps, tmp_path, lang="auto")
+
+    assert mock_py_compute.call_args.kwargs["docker_image"] == "myapp:latest"
+
+
+def test_compute_all_python_docker_image_none_without_config(tmp_path: Path) -> None:
+    with patch("scori.__main__.compute") as mock_py_compute:
+        from scori.__main__ import _compute_all
+
+        mock_py_compute.return_value = {"name": "uvicorn", "score": 5}
+        deps = [_dep("uvicorn", "requirements.txt")]
+        _compute_all(deps, tmp_path, lang="python")
+
+        assert mock_py_compute.call_args.kwargs["docker_image"] is None
+
+
 @patch("scori.java.compute_java")
 def test_compute_all_auto_forwards_include_prereleases_to_java_only(
     mock_java: Any, tmp_path: Path

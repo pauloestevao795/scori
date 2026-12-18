@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 semantic versioning [SemVer](https://semver.org/).
 
+## [2.21.0] - 2026-12-18
+
+### Added
+
+- **Docker-label version resolution (opt-in).** Closes the last unchecked
+  box in the roadmap's "Broader version resolution" section. `scori
+  friction`/`monitor`/`order`/`check`/`fix`/`graph`/`file-issues`/`tui`'s
+  current-version resolution for Python dependencies now has a fourth,
+  optional source: a Docker image's labels, tried last in the
+  venv → conda → pyenv → Docker chain. Off by default — only runs when a
+  project sets `.scori.toml`'s new `[resolution] docker_image = "..."`.
+  Looks for a label named `org.scori.pip.<package>`, which a project's own
+  Dockerfile has to stamp explicitly (e.g.
+  `LABEL org.scori.pip.requests="2.31.0"`); unlike venv/conda/pyenv, there's
+  no universal place inside an arbitrary image to introspect installed
+  package versions without running it, which this deliberately avoids —
+  so it only ever recovers what a project chose to expose, never guesses.
+  Requires the `docker` CLI; a missing CLI, a nonexistent image, or a
+  missing label all fail closed to the existing spec-based fallback rather
+  than erroring.
+
 ## [2.20.3] - 2026-12-18
 
 ### Security

@@ -115,6 +115,7 @@ def _compute_all(
     lang: str = "python",
     include_prereleases: bool = False,
 ) -> list[FrictionResult]:
+    docker_image = ScoriConfig.load(project_root).docker_image
     runner: Callable[[Dependency], FrictionResult]
     if lang == "auto":
         ecosystems = {name: load_ecosystem(name) for name in ECOSYSTEMS}
@@ -145,6 +146,7 @@ def _compute_all(
                 transitive_affected=transitive_py.get(d["name"].lower(), 0),
                 project_root=project_root,
                 stub_diff=stub_diff,
+                docker_image=docker_image,
             )
 
         runner = _run_auto
@@ -171,6 +173,7 @@ def _compute_all(
                 transitive_affected=transitive.get(d["name"].lower(), 0),
                 project_root=project_root,
                 stub_diff=stub_diff,
+                docker_image=docker_image,
             )
 
         runner = _run_py

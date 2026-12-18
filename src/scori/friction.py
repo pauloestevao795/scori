@@ -124,6 +124,49 @@ def _pyenv_version(package: str, project_root: Path) -> str | None:
     return None
 
 
+def _docker_label_version(package: str, docker_image: str | None) -> str | None:
+    """Look up the installed version from a Docker image's labels.
+
+    Off by default — only runs when a project opts in via `.scori.toml`'s
+    `[resolution] docker_image`, since inspecting an arbitrary image needs
+    the Docker CLI/daemon plus a per-dependency label a project's own
+    Dockerfile has to stamp explicitly, e.g.:
+
+        LABEL org.scori.pip.requests="2.31.0"
+
+    scori has no way to recover this after the fact for an image that
+    doesn't already set it — unlike venv/conda/pyenv, there's no universal
+    place inside an arbitrary image to introspect installed versions
+    without running it, which this deliberately avoids doing.
+    """
+    if not docker_image:
+        return None
+    pkg_key = re.sub(r"[-_.]+", "_", package).lower()
+    try:
+        out = subprocess.run(
+            ["docker", "inspect", "--format", "{{json .Config.Labels}}", docker_image],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if out.returncode != 0:
+            return None
+        labels = json.loads(out.stdout)
+    except Exception:
+        return None
+    if not isinstance(labels, dict):
+        return None
+    prefix = "org.scori.pip."
+    for key, value in labels.items():
+        if not isinstance(key, str) or not key.startswith(prefix):
+            continue
+        label_key = re.sub(r"[-_.]+", "_", key[len(prefix) :]).lower()
+        if label_key == pkg_key:
+            text = str(value).strip()
+            return text or None
+    return None
+
+
 # In-memory OSV cache: (total_count, weighted_count, cwe_ids).
 # weighted_count gives CRITICAL-severity vulnerabilities double weight.
 _osv_cache: dict[tuple[str, str, str], tuple[int, int, list[str]]] = {}
@@ -884,20 +927,24 @@ def _current_version_from_spec(
     spec: str,
     package: str | None = None,
     project_root: Path | None = None,
+    docker_image: str | None = None,
 ) -> str:
     """Best-effort: resolve the current installed version of a dependency.
 
     Priority:
       1. Venv inspection (actual installed version, most accurate)
-      2. Pinned version extracted from the specifier (e.g. ==2.31.0)
-      3. Lower bound from a range specifier (e.g. >=2.31 → 2.31)
-      4. "0.0.0" when nothing is resolvable
+      2. conda / pyenv environment inspection
+      3. Docker image label (opt-in via `.scori.toml`, off by default)
+      4. Pinned version extracted from the specifier (e.g. ==2.31.0)
+      5. Lower bound from a range specifier (e.g. >=2.31 → 2.31)
+      6. "0.0.0" when nothing is resolvable
     """
     if package and project_root:
         installed = (
             _venv_version(project_root, package)
             or _conda_version(package)
             or _pyenv_version(package, project_root)
+            or _docker_label_version(package, docker_image)
         )
         if installed:
             return installed
@@ -912,6 +959,7 @@ def compute(
     transitive_affected: int = 0,
     project_root: Path | None = None,
     stub_diff: bool = False,
+    docker_image: str | None = None,
 ) -> FrictionResult:
     """Compute the FrictionResult for a dependency."""
     data = _gather(dep["name"])
@@ -919,7 +967,7 @@ def compute(
 
     if data.get("_unavailable"):
         current = _current_version_from_spec(
-            dep["version_spec"], dep["name"], project_root
+            dep["version_spec"], dep["name"], project_root, docker_image
         )
         return FrictionResult(
             name=dep["name"],
@@ -958,7 +1006,9 @@ def compute(
     )
 
     latest = (pypi.get("info") or {}).get("version") or "0.0.0"
-    current = _current_version_from_spec(dep["version_spec"], dep["name"], project_root)
+    current = _current_version_from_spec(
+        dep["version_spec"], dep["name"], project_root, docker_image
+    )
 
     # Skip version-jump scoring when either side is unknown — comparing
     # "0.0.0" against any real version always produces a major jump and

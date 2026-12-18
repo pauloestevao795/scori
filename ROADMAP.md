@@ -78,7 +78,15 @@ Improve the accuracy and depth of the friction score algorithm.
 
 - [x] Resolve unpinned versions via `conda list --json` when inside a conda environment
 - [x] Support pyenv shims as a version source
-- [ ] Optional: detect version from Docker image labels (requires Docker CLI, off by default)
+- [x] Optional: detect version from Docker image labels (requires Docker CLI,
+  off by default) — opt-in via `.scori.toml`'s new `[resolution] docker_image`
+  key, last in the venv → conda → pyenv → Docker priority chain. Looks for a
+  label named `org.scori.pip.<package>` that a project's own Dockerfile has
+  to stamp explicitly (e.g. `LABEL org.scori.pip.requests="2.31.0"`) — unlike
+  venv/conda/pyenv, there's no universal place inside an arbitrary image to
+  introspect installed versions without actually running it, which this
+  deliberately avoids doing, so it only ever recovers what a project chose
+  to expose.
 
 ---
 

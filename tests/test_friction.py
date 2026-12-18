@@ -11,6 +11,7 @@ from scori.friction import (
     _CWE_TO_OWASP,
     _current_version_from_spec,
     _cvss_weight,
+    _docker_label_version,
     _fetch_active_maintainers,
     _fetch_days_since_last_commit,
     _fetch_github_license,
@@ -342,6 +343,66 @@ def test_current_version_from_spec_resolves_venv(tmp_path: Path) -> None:
 
 def test_current_version_from_spec_fallback_no_venv(tmp_path: Path) -> None:
     assert _current_version_from_spec("", "uvicorn", tmp_path) == "0.0.0"
+
+
+def test_docker_label_version_off_by_default() -> None:
+    """No docker_image configured — must never shell out at all."""
+    with patch("scori.friction.subprocess.run") as mock_run:
+        assert _docker_label_version("requests", None) is None
+        mock_run.assert_not_called()
+
+
+def test_docker_label_version_found() -> None:
+    fake = type(
+        "R",
+        (),
+        {"returncode": 0, "stdout": '{"org.scori.pip.requests": "2.31.0"}'},
+    )()
+    with patch("scori.friction.subprocess.run", return_value=fake):
+        assert _docker_label_version("requests", "myimage:latest") == "2.31.0"
+
+
+def test_docker_label_version_normalizes_name() -> None:
+    fake = type(
+        "R",
+        (),
+        {"returncode": 0, "stdout": '{"org.scori.pip.python-jose": "3.3.0"}'},
+    )()
+    with patch("scori.friction.subprocess.run", return_value=fake):
+        assert _docker_label_version("python_jose", "myimage:latest") == "3.3.0"
+
+
+def test_docker_label_version_no_matching_label() -> None:
+    fake = type(
+        "R",
+        (),
+        {"returncode": 0, "stdout": '{"org.scori.pip.other": "1.0.0"}'},
+    )()
+    with patch("scori.friction.subprocess.run", return_value=fake):
+        assert _docker_label_version("requests", "myimage:latest") is None
+
+
+def test_docker_label_version_inspect_fails() -> None:
+    fake = type("R", (), {"returncode": 1, "stdout": ""})()
+    with patch("scori.friction.subprocess.run", return_value=fake):
+        assert _docker_label_version("requests", "myimage:latest") is None
+
+
+def test_docker_label_version_docker_not_installed() -> None:
+    with patch("scori.friction.subprocess.run", side_effect=FileNotFoundError):
+        assert _docker_label_version("requests", "myimage:latest") is None
+
+
+def test_current_version_from_spec_resolves_docker_label(tmp_path: Path) -> None:
+    with (
+        patch("scori.friction._conda_version", return_value=None),
+        patch("scori.friction._pyenv_version", return_value=None),
+        patch("scori.friction._docker_label_version", return_value="0.46.0"),
+    ):
+        assert (
+            _current_version_from_spec("", "uvicorn", tmp_path, "myimage:latest")
+            == "0.46.0"
+        )
 
 
 @rsps.activate

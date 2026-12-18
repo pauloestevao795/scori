@@ -10,6 +10,27 @@ def test_default_config_no_file(tmp_path: Path) -> None:
     assert cfg.ignore == []
     assert cfg.license_project is None
     assert cfg.license_deny == frozenset()
+    assert cfg.docker_image is None
+
+
+def test_docker_image_override(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text(
+        '[resolution]\ndocker_image = "myapp:latest"\n'
+    )
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.docker_image == "myapp:latest"
+
+
+def test_docker_image_blank_is_none(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text('[resolution]\ndocker_image = "   "\n')
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.docker_image is None
+
+
+def test_docker_image_section_absent_defaults_to_none(tmp_path: Path) -> None:
+    (tmp_path / ".scori.toml").write_text('[scori]\nprofile = "conservative"\n')
+    cfg = ScoriConfig.load(tmp_path)
+    assert cfg.docker_image is None
 
 
 def test_conservative_profile(tmp_path: Path) -> None:
